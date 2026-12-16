@@ -58,8 +58,8 @@ main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 9
 .kgroup{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);margin-bottom:12px;overflow:hidden}
 .kgroup>.gh{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line2);cursor:pointer}
 .kbadge{width:40px;height:40px;border-radius:11px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:800;font-size:16px;flex:none}
-.kbadge.m-SR5{background:#001890}.kbadge.m-RT10{background:#1457c9}.kbadge.m-JUN{background:#6d28d9}
-.kbadge.m-GT{background:#b45309}.kbadge.m-4T{background:#0f766e}.kbadge.m-BIP{background:#be185d}
+.kbadge.m-SR5{background:#001890}.kbadge.m-RT10{background:#e6007e}.kbadge.m-JUN{background:#f97316}
+.kbadge.m-GT{background:#e10600}.kbadge.m-4T{background:#0f766e}.kbadge.m-BIP{background:#16c23c}
 .gh .nm{font-weight:800;font-size:15px}
 .gh .md{font-size:11.5px;color:var(--muted);font-weight:600;margin-top:1px}
 .gh .hrs{margin-left:auto;text-align:right;font-size:11px;color:var(--muted);font-weight:600;line-height:1.3}
@@ -84,7 +84,9 @@ main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 9
 .tile:active{transform:scale(.97)}
 .tile .bar{position:absolute;left:0;top:0;bottom:0;width:5px}
 .tile .bar.over{background:var(--over)}.tile .bar.soon{background:var(--soon)}.tile .bar.ok{background:var(--ok)}.tile .bar.na{background:var(--na)}
-.tile .tnum{font-size:26px;font-weight:800;letter-spacing:-1px;line-height:1}
+.tile .tnum{font-size:26px;font-weight:800;letter-spacing:-1px;line-height:1;color:var(--ink)}
+.tnum.m-SR5{color:#001890}.tnum.m-RT10{color:#e6007e}.tnum.m-JUN{color:#f97316}.tnum.m-GT{color:#e10600}.tnum.m-4T{color:#0f766e}.tnum.m-BIP{color:#16a23c}
+.dlgx{position:absolute;top:12px;right:12px;background:var(--bg);border:0;width:30px;height:30px;border-radius:50%;font-size:14px;color:var(--muted);cursor:pointer;z-index:3}
 .tile .tmod{font-size:10.5px;color:var(--muted);font-weight:700;margin-top:3px;text-transform:uppercase;letter-spacing:.3px}
 .tile .tst{margin-top:9px;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700}
 .tile .tst .d{width:8px;height:8px;border-radius:50%}
@@ -254,16 +256,17 @@ function intervalHours(t,k){if(t.overrides&&t.overrides[k.model]!=null)return Nu
 function taskStatus(k,t){
   const rec=(k.tasks||{})[t.abbrev];
   if(t.interval_days){
-    if(!rec||!rec.date_done)return{st:"na",txt:"Sin registro",rem:null};
+    if(!rec||!rec.date_done)return{st:"na",txt:"Sin registro",rem:null,elapsed:"",last:""};
     const used=daysBetween(rec.date_done,today());const rem=Number(t.interval_days)-used;
     const st=rem<=0?"over":(rem<=SOON_D?"soon":"ok");
-    return{st,rem,txt:rem<=0?`Vencido hace ${Math.abs(rem)} d`:`Quedan ${rem} d`,last:`${fmtDate(rec.date_done)}`};
+    return{st,rem,txt:rem<=0?`Vencido hace ${Math.abs(rem)} d`:`Quedan ${rem} d`,elapsed:`Lleva ${used} días`,last:`${fmtDate(rec.date_done)}`};
   }
   const iv=intervalHours(t,k);
-  if(!rec||rec.h_done==null)return{st:"na",txt:"Sin registro",rem:null};
+  if(!rec||rec.h_done==null)return{st:"na",txt:"Sin registro",rem:null,elapsed:"",last:""};
   const used=totalHours(k)-Number(rec.h_done);const rem=iv-used;
+  const days=rec.date_done?daysBetween(rec.date_done,today()):null;
   const st=rem<=0?"over":(rem<=SOON_H?"soon":"ok");
-  return{st,rem,iv,used,txt:rem<=0?`Pasado ${Math.abs(rem).toFixed(1)} h`:`Quedan ${rem.toFixed(1)} h`,last:`${Number(rec.h_done).toFixed(1)} h · ${fmtDate(rec.date_done)}`};
+  return{st,rem,iv,used,days,txt:rem<=0?`Pasado ${Math.abs(rem).toFixed(1)} h`:`Quedan ${rem.toFixed(1)} h`,elapsed:`Lleva ${used.toFixed(1)} h`+(days!=null?` · ${days} días`:""),last:`${Number(rec.h_done).toFixed(1)} h · ${fmtDate(rec.date_done)}`};
 }
 function tasksForKart(k){return TYPES.filter(t=>appliesTo(t,k)).map(t=>({t,...taskStatus(k,t)}));}
 const RANK={over:3,soon:2,ok:1,na:0};
@@ -335,7 +338,7 @@ function renderYA(){
   if(!groups.length)return h+`<div class="empty"><div class="ico">✅</div><b>Todo al día</b><span>No hay mantenimientos pendientes ahora mismo.</span></div>`;
   for(const g of groups){
     h+=`<div class="kgroup"><div class="gh" onclick="openKart('${g.k.id}')"><div class="kbadge ${badgeClass(g.k)}">${g.k.num}</div><div><div class="nm">Kart ${g.k.num}</div><div class="md">${esc(g.k.model)}</div></div><div class="hrs"><b>${totalHours(g.k).toFixed(0)} h</b>motor ${g.k.engine||1}</div></div>`;
-    for(const r of g.rows)h+=`<div class="trow"><span class="tdot ${r.st}"></span><div class="tinfo"><div class="tn">${esc(r.t.name)}</div><div class="ts">${r.txt}</div></div><span class="badge ${r.st}">${r.st==="over"?"Vencido":"Pronto"}</span><button class="btn-done" onclick="askDone('${g.k.id}','${r.t.abbrev}')">Hecho</button></div>`;
+    for(const r of g.rows)h+=`<div class="trow"><span class="tdot ${r.st}"></span><div class="tinfo"><div class="tn">${esc(r.t.name)}</div><div class="ts">${r.elapsed||r.txt}</div></div><span class="badge ${r.st}">${r.txt}</span><button class="btn-done" onclick="askDone('${g.k.id}','${r.t.abbrev}')">Hecho</button></div>`;
     h+=`</div>`;
   }
   return h;
@@ -346,7 +349,7 @@ function renderFlota(){
   h+=`<div class="filters">`+models.map(m=>`<div class="fchip ${FILTER===m?'on':''}" onclick="setFilter('${m}')">${m==="all"?"Todos":esc(m)}</div>`).join("")+`</div>`;
   const list=KARTS.filter(k=>FILTER==="all"||k.model===FILTER);
   h+=`<div class="grid">`;
-  for(const k of list){const w=kartWorst(k);h+=`<div class="tile" onclick="openKart('${k.id}')"><div class="bar ${w}"></div><div class="tnum">${k.num}</div><div class="tmod">${esc(k.model)}</div><div class="tst"><span class="d ${w}"></span><span class="${w}">${ST_LABEL[w]}</span></div></div>`;}
+  for(const k of list){const w=kartWorst(k);h+=`<div class="tile" onclick="openKart('${k.id}')"><div class="bar ${w}"></div><div class="tnum ${badgeClass(k)}">${k.num}</div><div class="tmod">${esc(k.model)}</div><div class="tst"><span class="d ${w}"></span><span class="${w}">${ST_LABEL[w]}</span></div></div>`;}
   return h+`</div>`;
 }
 function renderAv(){
@@ -376,16 +379,16 @@ function fillSheet(){
   if(k.note)h+=`<div class="notebox"><span>📝</span><div class="nt">${esc(k.note)}</div></div>`;
   h+=`<div class="actions"><button class="act brand" onclick="askDoneMenu('${k.id}')">✓ Marcar hecho</button><button class="act" onclick="askEngine('${k.id}')">🔧 Cambiar motor</button><button class="act" onclick="askNote('${k.id}')">📝 Nota</button><button class="act ghost" onclick="askAveria('${k.id}')">⚠️ Avería</button></div>`;
   h+=`<div class="sec-t">Mantenimiento</div><div class="tlist">`;
-  for(const r of rows)h+=`<div class="tline"><span class="tdot ${r.st}"></span><div class="tinfo"><div class="tn">${esc(r.t.name)}</div><div class="ts">${r.st==="na"?"Sin registro en Apex":"Últ: "+(r.last||"—")}</div></div><span class="badge ${r.st}">${r.txt}</span><button class="btn-done" onclick="askDone('${k.id}','${r.t.abbrev}')">Hecho</button></div>`;
+  for(const r of rows)h+=`<div class="tline"><span class="tdot ${r.st}"></span><div class="tinfo"><div class="tn">${esc(r.t.name)}</div><div class="ts">${r.st==="na"?"Sin registro en Apex":r.elapsed+" · últ. "+(r.last||"—")}</div></div><span class="badge ${r.st}">${r.txt}</span><button class="btn-done" onclick="askDone('${k.id}','${r.t.abbrev}')">Hecho</button></div>`;
   h+=`</div>`;
   if(klog.length){h+=`<div class="sec-t">Histórico reciente</div><div class="hist">`;for(const l of klog){const icon=l.type==="motor"?"🔧":l.type==="averia"?"⚠️":"✓";h+=`<div class="hline"><span>${icon}</span><div><b>${esc(l.task_name||l.task_abbr||"")}</b>${l.note?" · "+esc(l.note):""}<br><span style="color:var(--faint)">${esc(l.by_user||"")}</span></div><span class="hd">${fmtDate(l.created_at)}</span></div>`;}h+=`</div>`;}
   $("#sheet").innerHTML=h;$("#sheet").scrollTop=0;
 }
 
-function dialog(html){$("#dbox").innerHTML=html;$("#dlg").classList.add("show");}
+function dialog(html){$("#dbox").innerHTML='<button class="dlgx" onclick="closeDlg()" aria-label="Cerrar">✕</button>'+html;$("#dlg").classList.add("show");}
 function closeDlg(){$("#dlg").classList.remove("show");}
 function needWho(cb){if(me){cb();return;}pickWho(cb);}
-function pickWho(cb){const ws=CFG.workers||["Carlos","Aitor","Rubén","Marta"];dialog(`<h3>¿Quién eres?</h3><p>Para registrar quién hace cada cosa.</p><div class="pickgrid">${ws.map(w=>`<button onclick="setWho('${esc(w)}')">${esc(w)}</button>`).join("")}</div>`);pickWho._cb=cb;}
+function pickWho(cb){const ws=[...(CFG.workers||["Carlos","Aitor","Rubén","Marta"]),"Otros"];dialog(`<h3>¿Quién eres?</h3><p>Para registrar quién hace cada cosa.</p><div class="pickgrid">${ws.map(w=>`<button onclick="setWho('${esc(w)}')">${esc(w)}</button>`).join("")}</div>`);pickWho._cb=cb;}
 function setWho(w){me=w;localStorage.setItem("ariza_taller_me",w);$("#whoName").textContent=w;$("#whoDot").textContent=initials(w);closeDlg();const cb=pickWho._cb;pickWho._cb=null;if(cb)cb();}
 
 function askDone(id,abbr){needWho(()=>{const k=KARTS.find(x=>x.id===id);const t=TYPES.find(x=>x.abbrev===abbr);dialog(`<h3>${esc(t?t.name:abbr)}</h3><p>Kart ${k.num} · ${esc(k.model)} · a las ${totalHours(k).toFixed(1)} h. ¿Marcar como hecho ahora?</p><textarea id="dnote" placeholder="Nota (opcional): repuesto, observación…"></textarea><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmDone('${id}','${abbr}')">Marcar hecho</button></div>`);});}
