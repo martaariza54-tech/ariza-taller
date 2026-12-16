@@ -45,6 +45,10 @@ header{background:var(--card);border-bottom:1px solid var(--line);padding:12px 1
 /* ---------- Main ---------- */
 main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 96px}
 .wrap{max-width:720px;margin:0 auto}
+@media(min-width:760px){.wrap{max-width:1320px}}
+.ygrid,.avgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;align-items:start}
+.avgrid{gap:12px;margin-bottom:4px}
+.ygrid .kgroup,.avgrid .av{margin-bottom:0}
 .viewhead{display:flex;align-items:baseline;gap:10px;margin:2px 2px 12px}
 .viewhead h1{font-size:19px;margin:0;font-weight:800;letter-spacing:-.3px}
 .viewhead .cnt{font-size:13px;color:var(--muted);font-weight:600}
@@ -356,10 +360,12 @@ function renderTareas(){
   h+=`<div class="filters"><div class="fchip ${TFILTER==="mias"?'on':''}" onclick="setTFilter('mias')">Mis tareas${nMias?" ("+nMias+")":""}</div><div class="fchip ${TFILTER==="todas"?'on':''}" onclick="setTFilter('todas')">Todas</div></div>`;
   h+=`<button class="addbtn" onclick="askTarea()">+ Nueva tarea</button>`;
   if(!list.length)return h+`<div class="empty"><div class="ico">📋</div><b>Sin tareas pendientes</b><span>${TFILTER==="mias"?"No tienes nada pendiente ahora mismo.":"Nadie tiene tareas pendientes."}</span></div>`;
+  h+=`<div class="avgrid">`;
   for(const t of list){
     const di=dueInfo(t);const prc=di.st==="over"?"alta":di.st==="soon"?"media":"baja";
     h+=`<div class="av"><span class="pr ${prc}"></span><div class="b"><div class="t">${esc(t.title)}</div>${t.descr?`<div class="m">${esc(t.descr)}</div>`:""}<div class="meta">${t.assigned_to?"Para "+esc(t.assigned_to):"Sin asignar"} · <b class="dm-${di.st}">${di.txt}</b>${t.recurrence&&t.recurrence!=="none"?" · "+RECLBL[t.recurrence]:""}</div></div><button class="rbtn" onclick="doTareaDone('${t.id}')">Hecho</button></div>`;
   }
+  h+=`</div>`;
   return h;
 }
 function setTFilter(f){TFILTER=f;render();}
@@ -394,16 +400,18 @@ function renderYA(){
   let h=`<div class="viewhead"><h1>Hacer YA</h1><span class="cnt">${AVERIAS.length+groups.length} pendientes · por urgencia</span></div>`;
   h+=`<div class="summary"><div class="schip sred"><b>${AVERIAS.length}</b><span>Averías</span></div><div class="schip sred"><b>${nOver}</b><span>Vencidas</span></div><div class="schip sgreen"><b>${KARTS.length-groups.length}</b><span>Al día</span></div></div>`;
   if(AVERIAS.length){
-    h+=`<div class="ylbl ylbl-red">⚠️ Averías · kart parado</div>`;
+    h+=`<div class="ylbl ylbl-red">⚠️ Averías · kart parado</div><div class="avgrid">`;
     for(const a of AVERIAS)h+=avCard(a);
+    h+=`</div>`;
   }
   if(groups.length){
-    h+=`<div class="ylbl">🔧 Mantenimiento pendiente</div>`;
+    h+=`<div class="ylbl">🔧 Mantenimiento pendiente</div><div class="ygrid">`;
     for(const g of groups){
       h+=`<div class="kgroup"><div class="gh" onclick="openKart('${g.k.id}')"><div class="kbadge ${badgeClass(g.k)}">${g.k.num}</div><div><div class="nm">Kart ${g.k.num}</div><div class="md">${esc(g.k.model)}</div></div><div class="hrs"><b>${totalHours(g.k).toFixed(0)} h</b>motor ${g.k.engine||1}</div></div>`;
       for(const r of g.rows)h+=`<div class="trow"><span class="tdot ${r.st}"></span><div class="tinfo"><div class="tn">${esc(r.t.name)}</div><div class="ts">${r.elapsed||r.txt}</div></div><span class="badge ${r.st}">${r.txt}</span><button class="btn-done" onclick="askDone('${g.k.id}','${r.t.abbrev}')">Hecho</button></div>`;
       h+=`</div>`;
     }
+    h+=`</div>`;
   }
   if(!AVERIAS.length&&!groups.length)h+=`<div class="empty"><div class="ico">✅</div><b>Todo al día</b><span>Ni averías ni mantenimientos pendientes. Todos los karts andando.</span></div>`;
   return h;
@@ -421,7 +429,7 @@ function renderAv(){
   let h=`<div class="viewhead"><h1>Averías</h1><span class="cnt">${AVERIAS.length} abiertas</span></div>`;
   h+=`<button class="addbtn" onclick="askAveria()">+ Reportar avería</button>`;
   if(!AVERIAS.length)return h+`<div class="empty"><div class="ico">🔧</div><b>Sin averías abiertas</b><span>Reporta aquí cualquier problema que veas en un kart.</span></div>`;
-  for(const a of AVERIAS)h+=avCard(a);
+  h+=`<div class="avgrid">`;for(const a of AVERIAS)h+=avCard(a);h+=`</div>`;
   return h;
 }
 function renderAdmin(){
