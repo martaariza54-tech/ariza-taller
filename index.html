@@ -147,6 +147,8 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 .notebox{margin:12px 18px 0;background:var(--soon-bg);border:1px solid #f4e3c3;border-radius:12px;padding:11px 13px;font-size:13px;color:#7a4e06;display:flex;gap:9px;align-items:flex-start}
 .notebox .nt{flex:1;white-space:pre-wrap;line-height:1.4}
 .sec-t{font-size:12px;font-weight:800;letter-spacing:.4px;color:var(--faint);text-transform:uppercase;margin:18px 18px 8px}
+.ylbl{font-size:12px;font-weight:800;letter-spacing:.3px;color:var(--muted);text-transform:uppercase;margin:16px 2px 9px}
+.ylbl-red{color:var(--red)}
 .tlist{padding:0 12px}
 .tline{display:flex;align-items:center;gap:11px;padding:12px 6px;border-top:1px solid var(--line2)}
 .tline:first-child{border-top:0}
@@ -370,23 +372,31 @@ function render(){
 }
 function renderSync(){$("#sync").innerHTML=`Horas: ${esc(CFG.last_hours_sync||"—")}<br>Mant.: ${esc(CFG.last_apex_mant||"—")}`;}
 
+function avCard(a){const k=KARTS.find(x=>x.id===a.kart_id);return `<div class="av"><span class="pr ${esc(a.priority||'media')}"></span><div class="b"><div class="t">Kart ${k?k.num:"?"} · ${k?esc(k.model):""}</div><div class="m">${esc(a.descr)}</div><div class="meta">${esc(a.by_user||"")} · ${fmtDate(a.created_at)}</div></div><button class="rbtn" onclick="doResolveAveria('${a.id}')">Resuelta</button></div>`;}
+function groupSeverity(rows){let s=0;for(const r of rows){if(r.st==="over")s+=(r.rem!=null?Math.abs(r.rem):0)+15;else if(r.st==="soon")s+=2;}return s;}
 function renderYA(){
   const groups=[];
   for(const k of KARTS){
     const rows=tasksForKart(k).filter(r=>r.st==="over"||r.st==="soon").sort((a,b)=>RANK[b.st]-RANK[a.st]||(a.rem||0)-(b.rem||0));
-    if(rows.length)groups.push({k,rows,worst:rows[0].st});
+    if(rows.length)groups.push({k,rows,sev:groupSeverity(rows)});
   }
-  groups.sort((a,b)=>RANK[b.worst]-RANK[a.worst]||(a.rows[0].rem||0)-(b.rows[0].rem||0));
+  groups.sort((a,b)=>b.sev-a.sev);
   const nOver=groups.reduce((s,g)=>s+g.rows.filter(r=>r.st==="over").length,0);
-  const nSoon=groups.reduce((s,g)=>s+g.rows.filter(r=>r.st==="soon").length,0);
-  let h=`<div class="viewhead"><h1>Hacer YA</h1><span class="cnt">${groups.length} karts</span></div>`;
-  h+=`<div class="summary"><div class="schip sred"><b>${nOver}</b><span>Vencidas</span></div><div class="schip samber"><b>${nSoon}</b><span>Pronto</span></div><div class="schip sgreen"><b>${KARTS.length-groups.length}</b><span>Al día</span></div></div>`;
-  if(!groups.length)return h+`<div class="empty"><div class="ico">✅</div><b>Todo al día</b><span>No hay mantenimientos pendientes ahora mismo.</span></div>`;
-  for(const g of groups){
-    h+=`<div class="kgroup"><div class="gh" onclick="openKart('${g.k.id}')"><div class="kbadge ${badgeClass(g.k)}">${g.k.num}</div><div><div class="nm">Kart ${g.k.num}</div><div class="md">${esc(g.k.model)}</div></div><div class="hrs"><b>${totalHours(g.k).toFixed(0)} h</b>motor ${g.k.engine||1}</div></div>`;
-    for(const r of g.rows)h+=`<div class="trow"><span class="tdot ${r.st}"></span><div class="tinfo"><div class="tn">${esc(r.t.name)}</div><div class="ts">${r.elapsed||r.txt}</div></div><span class="badge ${r.st}">${r.txt}</span><button class="btn-done" onclick="askDone('${g.k.id}','${r.t.abbrev}')">Hecho</button></div>`;
-    h+=`</div>`;
+  let h=`<div class="viewhead"><h1>Hacer YA</h1><span class="cnt">${AVERIAS.length+groups.length} pendientes · por urgencia</span></div>`;
+  h+=`<div class="summary"><div class="schip sred"><b>${AVERIAS.length}</b><span>Averías</span></div><div class="schip sred"><b>${nOver}</b><span>Vencidas</span></div><div class="schip sgreen"><b>${KARTS.length-groups.length}</b><span>Al día</span></div></div>`;
+  if(AVERIAS.length){
+    h+=`<div class="ylbl ylbl-red">⚠️ Averías · kart parado</div>`;
+    for(const a of AVERIAS)h+=avCard(a);
   }
+  if(groups.length){
+    h+=`<div class="ylbl">🔧 Mantenimiento pendiente</div>`;
+    for(const g of groups){
+      h+=`<div class="kgroup"><div class="gh" onclick="openKart('${g.k.id}')"><div class="kbadge ${badgeClass(g.k)}">${g.k.num}</div><div><div class="nm">Kart ${g.k.num}</div><div class="md">${esc(g.k.model)}</div></div><div class="hrs"><b>${totalHours(g.k).toFixed(0)} h</b>motor ${g.k.engine||1}</div></div>`;
+      for(const r of g.rows)h+=`<div class="trow"><span class="tdot ${r.st}"></span><div class="tinfo"><div class="tn">${esc(r.t.name)}</div><div class="ts">${r.elapsed||r.txt}</div></div><span class="badge ${r.st}">${r.txt}</span><button class="btn-done" onclick="askDone('${g.k.id}','${r.t.abbrev}')">Hecho</button></div>`;
+      h+=`</div>`;
+    }
+  }
+  if(!AVERIAS.length&&!groups.length)h+=`<div class="empty"><div class="ico">✅</div><b>Todo al día</b><span>Ni averías ni mantenimientos pendientes. Todos los karts andando.</span></div>`;
   return h;
 }
 function renderFlota(){
@@ -402,7 +412,7 @@ function renderAv(){
   let h=`<div class="viewhead"><h1>Averías</h1><span class="cnt">${AVERIAS.length} abiertas</span></div>`;
   h+=`<button class="addbtn" onclick="askAveria()">+ Reportar avería</button>`;
   if(!AVERIAS.length)return h+`<div class="empty"><div class="ico">🔧</div><b>Sin averías abiertas</b><span>Reporta aquí cualquier problema que veas en un kart.</span></div>`;
-  for(const a of AVERIAS){const k=KARTS.find(x=>x.id===a.kart_id);h+=`<div class="av"><span class="pr ${esc(a.priority||'media')}"></span><div class="b"><div class="t">Kart ${k?k.num:"?"} · ${k?esc(k.model):""}</div><div class="m">${esc(a.descr)}</div><div class="meta">${esc(a.by_user||"")} · ${fmtDate(a.created_at)}</div></div><button class="rbtn" onclick="doResolveAveria('${a.id}')">Resuelta</button></div>`;}
+  for(const a of AVERIAS)h+=avCard(a);
   return h;
 }
 function renderAdmin(){
