@@ -166,7 +166,7 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 .dlg{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:22px;opacity:0;pointer-events:none;transition:opacity .18s}
 .dlg.show{opacity:1;pointer-events:auto}
 .dlg .bk{position:absolute;inset:0;background:rgba(8,14,40,.5)}
-.dbox{position:relative;background:var(--card);border-radius:18px;max-width:380px;width:100%;padding:20px;box-shadow:var(--sh2);transform:scale(.95);transition:transform .18s}
+.dbox{position:relative;background:var(--card);border-radius:18px;max-width:380px;width:100%;padding:20px;box-shadow:var(--sh2);transform:scale(.95);transition:transform .18s;max-height:88vh;overflow-y:auto}
 .dlg.show .dbox{transform:scale(1)}
 .dbox h3{margin:0 0 6px;font-size:17px}
 .dbox p{margin:0 0 14px;color:var(--muted);font-size:13.5px;line-height:1.45}
@@ -180,6 +180,15 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 .pickgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:4px}
 .pickgrid button{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:14px;font-weight:700;font-size:15px;cursor:pointer;color:var(--ink)}
 .pickgrid button:active{background:var(--bg)}
+.prow.tap{cursor:pointer}.prow.tap:active{background:var(--bg)}
+.fxrow{display:flex;gap:9px;margin-bottom:12px}
+.fxrow input{flex:1;margin-bottom:0}.fxrow select{width:116px;margin-bottom:0}
+.mrows{max-height:240px;overflow-y:auto;margin-bottom:12px;border:1px solid var(--line);border-radius:11px;padding:2px 10px}
+.mrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line2)}
+.mrow:first-child{border-top:0}
+.mchk{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer}
+.mchk input{width:17px;height:17px}
+.mrow .emiv{width:76px;margin-bottom:0;text-align:center}
 
 .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(20px);z-index:90;background:var(--ink);color:#fff;padding:12px 18px;border-radius:999px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:all .25s;box-shadow:var(--sh2);max-width:88%;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -421,8 +430,32 @@ function renderAdmin(){
   h+=`<div class="panel-t">Datos de Apex</div><div class="panel"><div class="prow"><span class="pl">Horas sincronizadas</span><span class="pv">${esc(CFG.last_hours_sync||"—")}</span></div><div class="prow"><span class="pl">Mantenimiento Apex</span><span class="pv">${esc(CFG.last_apex_mant||"—")}</span></div><div class="prow"><span class="pl">Karts en flota</span><span class="pv">${KARTS.length}</span></div></div>`;
   h+=`<div class="panel-t">Flota por modelo</div><div class="panel">`+Object.entries(byModel).map(([m,n])=>`<div class="prow"><span class="pl">${esc(m)}</span><span class="pv">${n}</span></div>`).join("")+`</div>`;
   h+=`<div class="panel-t">Equipo</div><div class="panel">`+(CFG.workers||[]).map(w=>`<div class="prow"><span class="pl">${esc(w)}</span><span class="pv">${w===me?'tú':''}</span></div>`).join("")+`</div>`;
+  h+=`<div class="panel-t">Mantenimientos — cada cuánto</div><div class="panel">`+TYPES.slice().sort((a,b)=>a.ord-b.ord).map(t=>{const iv=t.interval_days?`${t.interval_days} días`:`${t.interval_hours} h`;const ml=t.models==="all"?"Todos":(Array.isArray(t.models)?t.models.join(", "):"");const exc=t.overrides&&Object.keys(t.overrides).length?" · con excepciones":"";return `<div class="prow tap" onclick="editTipo('${t.abbrev}')"><span class="pl">${esc(t.name)}</span><span class="pv">cada ${iv} · ${esc(ml)}${exc} ›</span></div>`;}).join("")+`</div><div style="font-size:11.5px;color:var(--muted);margin:6px 4px 0">Toca un mantenimiento para cambiar cada cuánto se hace o a qué karts aplica.</div>`;
   h+=`<div style="text-align:center;color:var(--faint);font-size:11.5px;margin-top:18px;line-height:1.5">Ariza Racing Circuit · App de Taller<br>Las horas y el histórico salen de Apex Timing.</div>`;
   return h;
+}
+const MODELS=["SR5 PRO","RT10","JUNIOR","GTMAX","4T","BIP"];
+function editTipo(abbr){needWho(()=>{
+  const t=TYPES.find(x=>x.abbrev===abbr);if(!t)return;
+  const unit=t.interval_days?"d":"h";
+  const gen=t.interval_days?Number(t.interval_days):Number(t.interval_hours);
+  const applset=t.models==="all"?MODELS.slice():(Array.isArray(t.models)?t.models:[]);
+  const ov=t.overrides||{};
+  const rows=MODELS.map(m=>{const eff=ov[m]!=null?ov[m]:gen;const chk=applset.includes(m)?"checked":"";return `<div class="mrow"><label class="mchk"><input type="checkbox" class="emdl" data-m="${esc(m)}" ${chk}> ${esc(m)}</label><input type="number" min="1" class="emiv" data-m="${esc(m)}" value="${eff}"></div>`;}).join("");
+  dialog(`<h3>${esc(t.name)}</h3><p>Cada cuánto se hace y a qué karts aplica.</p><label class="dlbl">Cada cuánto (general)</label><div class="fxrow"><input id="eiv" type="number" min="1" value="${gen}" oninput="document.querySelectorAll('.emiv').forEach(x=>x.value=this.value)"><select id="eunit"><option value="h" ${unit==="h"?"selected":""}>horas</option><option value="d" ${unit==="d"?"selected":""}>días</option></select></div><label class="dlbl">Karts a los que aplica (y ajuste fino)</label><div class="mrows">${rows}</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="saveTipo('${abbr}')">Guardar</button></div>`);
+});}
+async function saveTipo(abbr){
+  const gen=Number($("#eiv").value)||0;const unit=$("#eunit").value;
+  if(gen<1){toast("Pon un número válido");return;}
+  const checked=[...document.querySelectorAll('.emdl')].filter(x=>x.checked).map(x=>x.dataset.m);
+  if(!checked.length){toast("Marca al menos un modelo");return;}
+  const ov={};checked.forEach(m=>{const inp=document.querySelector('.emiv[data-m="'+m+'"]');const v=Number(inp.value)||gen;if(v!==gen)ov[m]=v;});
+  const models=checked.length===MODELS.length?"all":checked;
+  const patch={interval_hours:unit==="h"?gen:null,interval_days:unit==="d"?gen:null,models,overrides:Object.keys(ov).length?ov:null};
+  closeDlg();
+  const {error}=await sb.from("taller_task_types").update(patch).eq("abbrev",abbr);
+  if(error){toast("Error al guardar");console.error(error);return;}
+  toast("✓ Mantenimiento actualizado");await refresh();
 }
 
 function openKart(id){CURK=KARTS.find(k=>k.id===id);if(!CURK)return;fillSheet();$("#ov").classList.add("show");$("#sheet").classList.add("show");}
