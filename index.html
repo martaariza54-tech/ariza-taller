@@ -104,6 +104,8 @@ main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 9
 .av .b .t{font-weight:700;font-size:14px}
 .av .b .m{font-size:12px;color:var(--muted);margin-top:3px;line-height:1.4}
 .av .b .meta{font-size:11px;color:var(--faint);margin-top:5px}
+.av .b .meta b.dm-over{color:var(--over)}.av .b .meta b.dm-soon{color:var(--soon)}.av .b .meta b.dm-ok,.av .b .meta b.dm-none{color:var(--ink)}
+.dlbl{display:block;font-size:11.5px;color:var(--muted);font-weight:700;margin:2px 0 5px}
 .av .rbtn{background:var(--ok-bg);color:var(--ok);border:0;border-radius:9px;padding:8px 11px;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap}
 .addbtn{display:block;width:100%;background:var(--red);color:#fff;border:0;border-radius:13px;padding:14px;font-weight:800;font-size:15px;cursor:pointer;box-shadow:var(--sh);margin-bottom:14px}
 .addbtn:active{transform:scale(.98)}
@@ -214,6 +216,9 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
   <button data-v="flota" onclick="go('flota')">
     <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
     Flota</button>
+  <button data-v="tareas" onclick="go('tareas')">
+    <span class="nbdg"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg><em id="tBadge" style="display:none"></em></span>
+    Tareas</button>
   <button data-v="av" onclick="go('av')">
     <span class="nbdg"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg><em id="avBadge" style="display:none"></em></span>
     Averías</button>
@@ -238,7 +243,7 @@ const SOON_H=3, SOON_D=15;
 const ENGINE_TASKS=["OIL","BUJIA","EMB","CARBU","LIMP"];
 const MODELCLASS={"SR5 PRO":"m-SR5","RT10":"m-RT10","JUNIOR":"m-JUN","GTMAX":"m-GT","4T":"m-4T","BIP":"m-BIP"};
 
-let KARTS=[], TYPES=[], CFG={workers:["Carlos","Aitor","Rubén","Marta"]}, AVERIAS=[], LOG=[];
+let KARTS=[], TYPES=[], CFG={workers:["Carlos","Aitor","Rubén","Marta"]}, AVERIAS=[], LOG=[], TAREAS=[], TFILTER="mias";
 let VIEW="ya", FILTER="all", CURK=null;
 let me=localStorage.getItem("ariza_taller_me")||"";
 
@@ -276,18 +281,19 @@ const ST_LABEL={over:"Atención",soon:"Pronto",ok:"Al día",na:"Sin datos"};
 
 async function loadAll(){
   try{
-    const [k,t,c,a,l]=await Promise.all([
+    const [k,t,c,a,l,tr]=await Promise.all([
       sb.from("taller_karts").select("*"),
       sb.from("taller_task_types").select("*").order("ord"),
       sb.from("taller_config").select("*").eq("id","app").maybeSingle(),
       sb.from("taller_breakdowns").select("*").eq("status","open").order("created_at",{ascending:false}),
-      sb.from("taller_log").select("*").order("created_at",{ascending:false}).limit(300)
+      sb.from("taller_log").select("*").order("created_at",{ascending:false}).limit(300),
+      sb.from("taller_tareas").select("*").neq("status","anulada").order("due_date",{ascending:true})
     ]);
     if(k.error)throw k.error;
     KARTS=(k.data||[]).sort((a,b)=>{const o=["SR5 PRO","RT10","JUNIOR","GTMAX","4T","BIP"];const d=o.indexOf(a.model)-o.indexOf(b.model);return d||a.num-b.num;});
     TYPES=t.data&&t.data.length?t.data:TYPES;
     if(c.data)CFG=c.data;
-    AVERIAS=a.data||[]; LOG=l.data||[];
+    AVERIAS=a.data||[]; LOG=l.data||[]; TAREAS=tr.data||[];
     showOffline(false); return true;
   }catch(e){console.error(e);showOffline(true,(e&&(e.message||e.hint||e.details))||String(e));return false;}
 }
@@ -312,14 +318,54 @@ async function doSaveNote(k,txt){if(await saveKart(k,{note:txt})){toast("Nota gu
 async function doReportAveria(k,descr,priority){const {error}=await sb.from("taller_breakdowns").insert({kart_id:k.id,descr,priority,status:"open",by_user:me});if(error){toast("Error");return;}await addLog({kart_id:k.id,type:"averia",task_name:"Avería reportada",by_user:me,note:descr});toast(`✓ Avería · kart ${k.num}`);await refresh();}
 async function doResolveAveria(id){const {error}=await sb.from("taller_breakdowns").update({status:"resolved",resolved_by:me,resolved_at:new Date().toISOString()}).eq("id",id);if(error){toast("Error");return;}toast("Avería resuelta");await refresh();}
 
+/* ---- Tareas ---- */
+const RECLBL={none:"",diaria:"🔁 Cada día",semanal:"🔁 Cada semana",mensual:"🔁 Cada mes"};
+function tareaPend(t){return t.status!=="hecha"&&t.status!=="anulada";}
+function forMe(t){return !me||t.assigned_to===me||t.assigned_to==="Todos"||!t.assigned_to;}
+function misTareasPend(){return TAREAS.filter(t=>tareaPend(t)&&forMe(t));}
+function dueInfo(t){
+  if(!t.due_date)return{st:"none",txt:"Sin fecha"};
+  const d=daysBetween(today(),t.due_date);
+  if(d<0)return{st:"over",txt:`Vencida hace ${Math.abs(d)} d`};
+  if(d===0)return{st:"soon",txt:"Para hoy"};
+  if(d<=2)return{st:"soon",txt:`En ${d} d`};
+  return{st:"ok",txt:fmtDate(t.due_date)};
+}
+function nextDue(dateStr,rec){
+  let d=new Date(dateStr+"T00:00:00");const t0=new Date(today()+"T00:00:00");
+  const add=()=>{if(rec==="diaria")d.setDate(d.getDate()+1);else if(rec==="semanal")d.setDate(d.getDate()+7);else if(rec==="mensual")d.setMonth(d.getMonth()+1);else d.setDate(d.getDate()+1);};
+  do{add();}while(d<t0);
+  return d.toISOString().slice(0,10);
+}
+function renderTareas(){
+  const pend=TAREAS.filter(tareaPend);
+  const list=(TFILTER==="mias"?pend.filter(forMe):pend).slice().sort((a,b)=>{const da=a.due_date||"9999-99",db=b.due_date||"9999-99";return da<db?-1:da>db?1:0;});
+  const nMias=pend.filter(forMe).length;
+  let h=`<div class="viewhead"><h1>Tareas</h1><span class="cnt">${list.length} pendientes</span></div>`;
+  h+=`<div class="filters"><div class="fchip ${TFILTER==="mias"?'on':''}" onclick="setTFilter('mias')">Mis tareas${nMias?" ("+nMias+")":""}</div><div class="fchip ${TFILTER==="todas"?'on':''}" onclick="setTFilter('todas')">Todas</div></div>`;
+  h+=`<button class="addbtn" onclick="askTarea()">+ Nueva tarea</button>`;
+  if(!list.length)return h+`<div class="empty"><div class="ico">📋</div><b>Sin tareas pendientes</b><span>${TFILTER==="mias"?"No tienes nada pendiente ahora mismo.":"Nadie tiene tareas pendientes."}</span></div>`;
+  for(const t of list){
+    const di=dueInfo(t);const prc=di.st==="over"?"alta":di.st==="soon"?"media":"baja";
+    h+=`<div class="av"><span class="pr ${prc}"></span><div class="b"><div class="t">${esc(t.title)}</div>${t.descr?`<div class="m">${esc(t.descr)}</div>`:""}<div class="meta">${t.assigned_to?"Para "+esc(t.assigned_to):"Sin asignar"} · <b class="dm-${di.st}">${di.txt}</b>${t.recurrence&&t.recurrence!=="none"?" · "+RECLBL[t.recurrence]:""}</div></div><button class="rbtn" onclick="doTareaDone('${t.id}')">Hecho</button></div>`;
+  }
+  return h;
+}
+function setTFilter(f){TFILTER=f;render();}
+function askTarea(){needWho(()=>{const ws=[...(CFG.workers||["Carlos","Aitor","Rubén","Marta"]),"Todos"];dialog(`<h3>Nueva tarea</h3><input id="ttit" placeholder="¿Qué hay que hacer? Ej: limpiar la fosa"><textarea id="tdesc" placeholder="Detalle (opcional)"></textarea><label class="dlbl">Para quién</label><select id="tass">${ws.map(w=>`<option value="${esc(w)}">${esc(w)}</option>`).join("")}</select><label class="dlbl">Fecha límite</label><input id="tdue" type="date" value="${today()}"><label class="dlbl">¿Se repite?</label><select id="trec"><option value="none">No, una sola vez</option><option value="diaria">Cada día</option><option value="semanal">Cada semana</option><option value="mensual">Cada mes</option></select><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmTarea()">Crear tarea</button></div>`);});}
+async function confirmTarea(){const title=$("#ttit").value.trim();if(!title){toast("Escribe la tarea");return;}const row={title,descr:$("#tdesc").value.trim()||null,assigned_to:$("#tass").value,created_by:me,due_date:$("#tdue").value||null,recurrence:$("#trec").value,status:"pendiente"};closeDlg();const {error}=await sb.from("taller_tareas").insert(row);if(error){toast("Error al crear");console.error(error);return;}toast("✓ Tarea creada");await refresh();}
+function doTareaDone(id){needWho(async()=>{const t=TAREAS.find(x=>x.id===id);if(!t)return;const rec=t.recurrence&&t.recurrence!=="none"?t.recurrence:null;let patch;if(rec){patch={last_done_by:me,last_done_at:new Date().toISOString(),due_date:t.due_date?nextDue(t.due_date,rec):today()};}else{patch={status:"hecha",done_by:me,done_at:new Date().toISOString()};}const {error}=await sb.from("taller_tareas").update(patch).eq("id",id);if(error){toast("Error");return;}try{await sb.from("taller_log").insert({type:"tarea",task_name:t.title,by_user:me,note:rec?"Recurrente — renovada":"Completada"});}catch(e){}toast(rec?"✓ Hecha · vuelve a salir":"✓ Tarea hecha");await refresh();});}
+
 async function refresh(){await loadAll();if(CURK)CURK=KARTS.find(k=>k.id===CURK.id)||CURK;render();if($("#sheet").classList.contains("show")&&CURK)fillSheet();}
 function render(){
   renderSync();const v=$("#view");
   if(VIEW==="ya")v.innerHTML=renderYA();
   else if(VIEW==="flota")v.innerHTML=renderFlota();
   else if(VIEW==="av")v.innerHTML=renderAv();
+  else if(VIEW==="tareas")v.innerHTML=renderTareas();
   else if(VIEW==="admin")v.innerHTML=renderAdmin();
   const b=$("#avBadge");if(AVERIAS.length){b.textContent=AVERIAS.length;b.style.display="grid";}else b.style.display="none";
+  const tb=$("#tBadge");const _mt=misTareasPend().length;if(tb){if(_mt){tb.textContent=_mt;tb.style.display="grid";}else tb.style.display="none";}
   if(me){$("#whoName").textContent=me;$("#whoDot").textContent=initials(me);}
 }
 function renderSync(){$("#sync").innerHTML=`Horas: ${esc(CFG.last_hours_sync||"—")}<br>Mant.: ${esc(CFG.last_apex_mant||"—")}`;}
