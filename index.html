@@ -341,7 +341,23 @@ async function addLog(row){try{await sb.from("taller_log").insert(row);}catch(e)
 async function doMarkDone(k,abbr,note){
   const t=TYPES.find(x=>x.abbrev===abbr);const tasks=Object.assign({},k.tasks||{});
   tasks[abbr]={h_done:totalHours(k),by:me,date_done:today()};
-  if(await saveKart(k,{tasks})){await addLog({kart_id:k.id,type:"mant",task_abbr:abbr,task_name:t?t.name:abbr,by_user:me,engine_hours:engineHours(k),note:note||null});toast(`✓ ${t?t.name:abbr} · kart ${k.num}`);await refresh();}
+  if(await saveKart(k,{tasks})){
+    await addLog({kart_id:k.id,type:"mant",task_abbr:abbr,task_name:t?t.name:abbr,by_user:me,engine_hours:engineHours(k),note:note||null});
+    let extra="";
+    if(t&&t.stock_id){const r=await consumeStock(t.stock_id,t.stock_qty||1,"mant",k.id);if(r){extra=` · −${t.stock_qty||1} ${r.name}`;if(r.low)extra+=" ⚠️";}}
+    toast(`✓ ${t?t.name:abbr} · kart ${k.num}${extra}`);await refresh();
+  }
+}
+// Descuenta una pieza del stock, lo registra en el histórico y, si queda bajo mínimo, la mete sola en la cesta.
+async function consumeStock(stockId,qty,reason,kartId){
+  const s=STOCK.find(x=>x.id===stockId);if(!s)return null;
+  const use=Math.max(1,Number(qty)||1);
+  const nq=Math.max(0,Number(s.qty)-use);
+  const {error}=await sb.from("taller_stock").update({qty:nq}).eq("id",stockId);
+  if(error)return null;
+  try{await sb.from("taller_stock_log").insert({stock_id:stockId,name:s.name,delta:-use,reason:reason||"uso",kart_id:kartId||null,by_user:me});}catch(e){}
+  if(nq<=Number(s.min_qty)&&!PEDIDOS.some(p=>p.stock_id===stockId)){try{await sb.from("taller_pedidos").insert({name:s.name,qty:Number(s.min_qty)||1,stock_id:stockId,by_user:"auto",status:"pendiente",note:"Bajo mínimo",supplier:s.supplier||null});}catch(e){}}
+  return {name:s.name,nq,low:nq<=Number(s.min_qty)};
 }
 async function doChangeEngine(k){
   const n=(k.engine||1)+1;const engines=Array.isArray(k.engines)?k.engines.slice():[];
@@ -352,7 +368,21 @@ async function doChangeEngine(k){
 }
 async function doSaveNote(k,txt){if(await saveKart(k,{note:txt})){toast("Nota guardada");await refresh();}}
 async function doReportAveria(k,descr,priority){const {error}=await sb.from("taller_breakdowns").insert({kart_id:k.id,descr,priority,status:"open",by_user:me});if(error){toast("Error");return;}await addLog({kart_id:k.id,type:"averia",task_name:"Avería reportada",by_user:me,note:descr});toast(`✓ Avería · kart ${k.num}`);await refresh();}
-async function doResolveAveria(id){const {error}=await sb.from("taller_breakdowns").update({status:"resolved",resolved_by:me,resolved_at:new Date().toISOString()}).eq("id",id);if(error){toast("Error");return;}toast("Avería resuelta");await refresh();}
+function askResolve(id){needWho(()=>{
+  const a=AVERIAS.find(x=>x.id===id);const k=a?KARTS.find(x=>x.id===a.kart_id):null;
+  const opts=`<option value="">Ninguna</option>`+STOCK.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("");
+  dialog(`<h3>Avería resuelta</h3><p>Kart ${k?k.num:"?"} · ${a?esc(a.descr):""}</p><label class="dlbl">¿Has gastado alguna pieza?</label><div class="fxrow"><select id="rpart">${opts}</select><input id="rpq" type="number" min="1" value="1" style="width:72px"></div><div style="font-size:11px;color:var(--muted);margin-top:3px">Si pones una pieza, baja sola del stock.</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmResolve('${id}')">Marcar resuelta</button></div>`);
+});}
+async function confirmResolve(id){const stockId=$("#rpart").value||null;const qty=Number($("#rpq").value)||1;closeDlg();await doResolveAveria(id,stockId,qty);}
+async function doResolveAveria(id,stockId,qty){
+  const a=AVERIAS.find(x=>x.id===id);
+  const {error}=await sb.from("taller_breakdowns").update({status:"resolved",resolved_by:me,resolved_at:new Date().toISOString()}).eq("id",id);
+  if(error){toast("Error");return;}
+  let extra="";
+  if(stockId){const r=await consumeStock(stockId,qty||1,"averia",a?a.kart_id:null);if(r){extra=` · −${qty||1} ${r.name}`;if(r.low)extra+=" ⚠️";}}
+  await addLog({kart_id:a?a.kart_id:null,type:"averia",task_name:"Avería resuelta",by_user:me,note:(a?a.descr:"")+extra});
+  toast("✓ Avería resuelta"+extra);await refresh();
+}
 
 /* ---- Stock ---- */
 function stockLow(s){return Number(s.qty)<=Number(s.min_qty);}
@@ -457,7 +487,7 @@ function render(){
 }
 function renderSync(){$("#sync").innerHTML=`Horas: ${esc(CFG.last_hours_sync||"—")}<br>Mant.: ${esc(CFG.last_apex_mant||"—")}`;}
 
-function avCard(a){const k=KARTS.find(x=>x.id===a.kart_id);return `<div class="av"><span class="pr ${esc(a.priority||'media')}"></span><div class="b"><div class="t">Kart ${k?k.num:"?"} · ${k?esc(k.model):""}</div><div class="m">${esc(a.descr)}</div><div class="meta">${esc(a.by_user||"")} · ${fmtDate(a.created_at)}</div></div><button class="rbtn" onclick="doResolveAveria('${a.id}')">Resuelta</button></div>`;}
+function avCard(a){const k=KARTS.find(x=>x.id===a.kart_id);return `<div class="av"><span class="pr ${esc(a.priority||'media')}"></span><div class="b"><div class="t">Kart ${k?k.num:"?"} · ${k?esc(k.model):""}</div><div class="m">${esc(a.descr)}</div><div class="meta">${esc(a.by_user||"")} · ${fmtDate(a.created_at)}</div></div><button class="rbtn" onclick="askResolve('${a.id}')">Resuelta</button></div>`;}
 function groupSeverity(rows){let s=0;for(const r of rows){if(r.st==="over")s+=(r.rem!=null?Math.abs(r.rem):0)+15;else if(r.st==="soon")s+=2;}return s;}
 function renderYA(){
   const groups=[];
@@ -508,7 +538,7 @@ function renderAdmin(){
   h+=`<div class="panel-t">Datos de Apex</div><div class="panel"><div class="prow"><span class="pl">Horas sincronizadas</span><span class="pv">${esc(CFG.last_hours_sync||"—")}</span></div><div class="prow"><span class="pl">Mantenimiento Apex</span><span class="pv">${esc(CFG.last_apex_mant||"—")}</span></div><div class="prow"><span class="pl">Karts en flota</span><span class="pv">${KARTS.length}</span></div></div>`;
   h+=`<div class="panel-t">Flota por modelo</div><div class="panel">`+Object.entries(byModel).map(([m,n])=>`<div class="prow"><span class="pl">${esc(m)}</span><span class="pv">${n}</span></div>`).join("")+`</div>`;
   h+=`<div class="panel-t">Equipo</div><div class="panel">`+(CFG.workers||[]).map(w=>`<div class="prow"><span class="pl">${esc(w)}</span><span class="pv">${w===me?'tú':''}</span></div>`).join("")+`</div>`;
-  h+=`<div class="panel-t">Mantenimientos — cada cuánto</div><div class="panel">`+TYPES.slice().sort((a,b)=>a.ord-b.ord).map(t=>{const iv=t.interval_days?`${t.interval_days} días`:`${t.interval_hours} h`;const ml=t.models==="all"?"Todos":(Array.isArray(t.models)?t.models.join(", "):"");const exc=t.overrides&&Object.keys(t.overrides).length?" · con excepciones":"";return `<div class="prow tap" onclick="editTipo('${t.abbrev}')"><span class="pl">${esc(t.name)}</span><span class="pv">cada ${iv} · ${esc(ml)}${exc} ›</span></div>`;}).join("")+`</div><div style="font-size:11.5px;color:var(--muted);margin:6px 4px 0">Toca un mantenimiento para cambiar cada cuánto se hace o a qué karts aplica.</div>`;
+  h+=`<div class="panel-t">Mantenimientos — cada cuánto</div><div class="panel">`+TYPES.slice().sort((a,b)=>a.ord-b.ord).map(t=>{const iv=t.interval_days?`${t.interval_days} días`:`${t.interval_hours} h`;const ml=t.models==="all"?"Todos":(Array.isArray(t.models)?t.models.join(", "):"");const exc=t.overrides&&Object.keys(t.overrides).length?" · con excepciones":"";const pz=t.stock_id?((STOCK.find(s=>s.id===t.stock_id)||{}).name||""):"";return `<div class="prow tap" onclick="editTipo('${t.abbrev}')"><span class="pl">${esc(t.name)}</span><span class="pv">cada ${iv} · ${esc(ml)}${exc}${pz?" · 🔧 "+esc(pz):""} ›</span></div>`;}).join("")+`</div><div style="font-size:11.5px;color:var(--muted);margin:6px 4px 0">Toca un mantenimiento para cambiar cada cuánto se hace o a qué karts aplica.</div>`;
   h+=`<div style="text-align:center;color:var(--faint);font-size:11.5px;margin-top:18px;line-height:1.5">Ariza Racing Circuit · App de Taller<br>Las horas y el histórico salen de Apex Timing.</div>`;
   return h;
 }
@@ -519,8 +549,9 @@ function editTipo(abbr){needWho(()=>{
   const gen=t.interval_days?Number(t.interval_days):Number(t.interval_hours);
   const applset=t.models==="all"?MODELS.slice():(Array.isArray(t.models)?t.models:[]);
   const ov=t.overrides||{};
+  const partOpts=`<option value="">Ninguna</option>`+STOCK.map(s=>`<option value="${s.id}" ${t.stock_id===s.id?'selected':''}>${esc(s.name)}</option>`).join("");
   const rows=MODELS.map(m=>{const eff=ov[m]!=null?ov[m]:gen;const chk=applset.includes(m)?"checked":"";return `<div class="mrow"><label class="mchk"><input type="checkbox" class="emdl" data-m="${esc(m)}" ${chk}> ${esc(m)}</label><input type="number" min="1" class="emiv" data-m="${esc(m)}" value="${eff}"></div>`;}).join("");
-  dialog(`<h3>${esc(t.name)}</h3><p>Cada cuánto se hace y a qué karts aplica.</p><label class="dlbl">Cada cuánto (general)</label><div class="fxrow"><input id="eiv" type="number" min="1" value="${gen}" oninput="document.querySelectorAll('.emiv').forEach(x=>x.value=this.value)"><select id="eunit"><option value="h" ${unit==="h"?"selected":""}>horas</option><option value="d" ${unit==="d"?"selected":""}>días</option></select></div><label class="dlbl">Karts a los que aplica (y ajuste fino)</label><div class="mrows">${rows}</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="saveTipo('${abbr}')">Guardar</button></div>`);
+  dialog(`<h3>${esc(t.name)}</h3><p>Cada cuánto se hace y a qué karts aplica.</p><label class="dlbl">Cada cuánto (general)</label><div class="fxrow"><input id="eiv" type="number" min="1" value="${gen}" oninput="document.querySelectorAll('.emiv').forEach(x=>x.value=this.value)"><select id="eunit"><option value="h" ${unit==="h"?"selected":""}>horas</option><option value="d" ${unit==="d"?"selected":""}>días</option></select></div><label class="dlbl">Karts a los que aplica (y ajuste fino)</label><div class="mrows">${rows}</div><label class="dlbl">¿Gasta una pieza del stock al hacerlo?</label><div class="fxrow"><select id="epart">${partOpts}</select><input id="epq" type="number" min="1" value="${t.stock_qty||1}" style="width:76px" title="Cuántas gasta"></div><div style="font-size:11px;color:var(--muted);margin-top:3px">Al marcarlo hecho, se descuenta sola del stock.</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="saveTipo('${abbr}')">Guardar</button></div>`);
 });}
 async function saveTipo(abbr){
   const gen=Number($("#eiv").value)||0;const unit=$("#eunit").value;
@@ -529,7 +560,9 @@ async function saveTipo(abbr){
   if(!checked.length){toast("Marca al menos un modelo");return;}
   const ov={};checked.forEach(m=>{const inp=document.querySelector('.emiv[data-m="'+m+'"]');const v=Number(inp.value)||gen;if(v!==gen)ov[m]=v;});
   const models=checked.length===MODELS.length?"all":checked;
-  const patch={interval_hours:unit==="h"?gen:null,interval_days:unit==="d"?gen:null,models,overrides:Object.keys(ov).length?ov:null};
+  const stock_id=$("#epart")&&$("#epart").value?$("#epart").value:null;
+  const stock_qty=stock_id?(Number($("#epq").value)||1):null;
+  const patch={interval_hours:unit==="h"?gen:null,interval_days:unit==="d"?gen:null,models,overrides:Object.keys(ov).length?ov:null,stock_id,stock_qty};
   closeDlg();
   const {error}=await sb.from("taller_task_types").update(patch).eq("abbrev",abbr);
   if(error){toast("Error al guardar");console.error(error);return;}
