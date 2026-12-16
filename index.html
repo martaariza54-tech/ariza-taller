@@ -193,6 +193,21 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 .mchk{flex:1;display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer}
 .mchk input{width:17px;height:17px}
 .mrow .emiv{width:76px;margin-bottom:0;text-align:center}
+.stbtns{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+.stbtn{flex:1;min-width:108px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px;font-weight:700;font-size:13px;cursor:pointer;color:var(--ink)}
+.stbtn.cart{background:var(--brand);color:#fff;border-color:var(--brand)}
+.stock{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh);padding:11px 13px;display:flex;align-items:center;gap:10px}
+.stock.lo{border-color:#f6c6cc;background:var(--red-bg)}
+.sinfo{flex:1;min-width:0;cursor:pointer}
+.sinfo .t{font-weight:700;font-size:14px}
+.sinfo .m{font-size:12px;color:var(--muted);margin-top:2px}
+.sadj{display:flex;align-items:center;gap:6px}
+.sbtn{background:var(--bg);border:1px solid var(--line);border-radius:9px;min-width:34px;height:34px;padding:0 9px;font-weight:800;font-size:15px;cursor:pointer;color:var(--ink)}
+.sbtn.pedir{font-size:12px;font-weight:700;background:var(--card)}
+.sbtn.cbuy{min-width:0;height:auto;padding:7px 11px;font-size:12px;font-weight:700;background:var(--ok-bg);color:var(--ok);border-color:var(--ok-bg)}
+.clist{max-height:300px;overflow-y:auto;margin-bottom:12px}
+.crow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line2)}
+.crow:first-child{border-top:0}
 
 .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(20px);z-index:90;background:var(--ink);color:#fff;padding:12px 18px;border-radius:999px;font-size:13.5px;font-weight:600;opacity:0;pointer-events:none;transition:all .25s;box-shadow:var(--sh2);max-width:88%;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
@@ -237,6 +252,9 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
   <button data-v="av" onclick="go('av')">
     <span class="nbdg"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg><em id="avBadge" style="display:none"></em></span>
     Averías</button>
+  <button data-v="stock" onclick="go('stock')">
+    <span class="nbdg"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg><em id="sBadge" style="display:none"></em></span>
+    Stock</button>
   <button data-v="admin" onclick="go('admin')">
     <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.68 1.27V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15H4.5a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 6 9.4l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 11 4.6h.09A1.65 1.65 0 0 0 12 3.09V3a2 2 0 0 1 4 0v.09c0 .67.4 1.27 1 1.51"/></svg>
     Ajustes</button>
@@ -258,7 +276,7 @@ const SOON_H=3, SOON_D=15;
 const ENGINE_TASKS=["OIL","BUJIA","EMB","CARBU","LIMP"];
 const MODELCLASS={"SR5 PRO":"m-SR5","RT10":"m-RT10","JUNIOR":"m-JUN","GTMAX":"m-GT","4T":"m-4T","BIP":"m-BIP"};
 
-let KARTS=[], TYPES=[], CFG={workers:["Carlos","Aitor","Rubén","Marta"]}, AVERIAS=[], LOG=[], TAREAS=[], TFILTER="mias";
+let KARTS=[], TYPES=[], CFG={workers:["Carlos","Aitor","Rubén","Marta"]}, AVERIAS=[], LOG=[], TAREAS=[], TFILTER="mias", STOCK=[], PEDIDOS=[];
 let VIEW="ya", FILTER="all", CURK=null;
 let me=localStorage.getItem("ariza_taller_me")||"";
 
@@ -296,19 +314,21 @@ const ST_LABEL={over:"Atención",soon:"Pronto",ok:"Al día",na:"Sin datos"};
 
 async function loadAll(){
   try{
-    const [k,t,c,a,l,tr]=await Promise.all([
+    const [k,t,c,a,l,tr,st,pe]=await Promise.all([
       sb.from("taller_karts").select("*"),
       sb.from("taller_task_types").select("*").order("ord"),
       sb.from("taller_config").select("*").eq("id","app").maybeSingle(),
       sb.from("taller_breakdowns").select("*").eq("status","open").order("created_at",{ascending:false}),
       sb.from("taller_log").select("*").order("created_at",{ascending:false}).limit(300),
-      sb.from("taller_tareas").select("*").neq("status","anulada").order("due_date",{ascending:true})
+      sb.from("taller_tareas").select("*").neq("status","anulada").order("due_date",{ascending:true}),
+      sb.from("taller_stock").select("*").order("name",{ascending:true}),
+      sb.from("taller_pedidos").select("*").eq("status","pendiente").order("created_at",{ascending:false})
     ]);
     if(k.error)throw k.error;
     KARTS=(k.data||[]).sort((a,b)=>{const o=["SR5 PRO","RT10","JUNIOR","GTMAX","4T","BIP"];const d=o.indexOf(a.model)-o.indexOf(b.model);return d||a.num-b.num;});
     TYPES=t.data&&t.data.length?t.data:TYPES;
     if(c.data)CFG=c.data;
-    AVERIAS=a.data||[]; LOG=l.data||[]; TAREAS=tr.data||[];
+    AVERIAS=a.data||[]; LOG=l.data||[]; TAREAS=tr.data||[]; STOCK=st.data||[]; PEDIDOS=pe.data||[];
     showOffline(false); return true;
   }catch(e){console.error(e);showOffline(true,(e&&(e.message||e.hint||e.details))||String(e));return false;}
 }
@@ -332,6 +352,48 @@ async function doChangeEngine(k){
 async function doSaveNote(k,txt){if(await saveKart(k,{note:txt})){toast("Nota guardada");await refresh();}}
 async function doReportAveria(k,descr,priority){const {error}=await sb.from("taller_breakdowns").insert({kart_id:k.id,descr,priority,status:"open",by_user:me});if(error){toast("Error");return;}await addLog({kart_id:k.id,type:"averia",task_name:"Avería reportada",by_user:me,note:descr});toast(`✓ Avería · kart ${k.num}`);await refresh();}
 async function doResolveAveria(id){const {error}=await sb.from("taller_breakdowns").update({status:"resolved",resolved_by:me,resolved_at:new Date().toISOString()}).eq("id",id);if(error){toast("Error");return;}toast("Avería resuelta");await refresh();}
+
+/* ---- Stock ---- */
+function stockLow(s){return Number(s.qty)<=Number(s.min_qty);}
+function renderStock(){
+  const low=STOCK.filter(stockLow);
+  let h=`<div class="viewhead"><h1>Stock</h1><span class="cnt">${STOCK.length} piezas</span></div>`;
+  if(low.length)h+=`<div class="ylbl ylbl-red">⚠️ ${low.length} ${low.length===1?'pieza':'piezas'} bajo mínimo — hay que pedir</div>`;
+  h+=`<div class="stbtns"><button class="stbtn" onclick="askNuevaPieza()">+ Pieza</button><button class="stbtn" onclick="pedirLibre()">Pedir algo que no está</button><button class="stbtn cart" onclick="verCesta()">🛒 Cesta${PEDIDOS.length?" ("+PEDIDOS.length+")":""}</button></div>`;
+  const cats={};STOCK.forEach(s=>{const c=s.category||"Otros";(cats[c]=cats[c]||[]).push(s);});
+  for(const cat of Object.keys(cats).sort()){
+    h+=`<div class="ylbl">${esc(cat)}</div><div class="avgrid">`;
+    for(const s of cats[cat]){const lo=stockLow(s);
+      h+=`<div class="stock ${lo?'lo':''}"><div class="sinfo" onclick="editPieza('${s.id}')"><div class="t">${esc(s.name)}</div><div class="m">${lo?'⚠️ ':''}${Number(s.qty)} ${esc(s.unit||'ud')} · mín ${Number(s.min_qty)}</div></div><div class="sadj"><button class="sbtn" onclick="adjustStock('${s.id}',-1)">−</button><button class="sbtn" onclick="adjustStock('${s.id}',1)">+</button><button class="sbtn pedir" onclick="pedirStock('${s.id}')">Pedir</button></div></div>`;
+    }
+    h+=`</div>`;
+  }
+  if(!STOCK.length)h+=`<div class="empty"><div class="ico">📦</div><b>Sin piezas</b><span>Añade las piezas del taller con "+ Pieza".</span></div>`;
+  return h;
+}
+function adjustStock(id,delta){needWho(async()=>{
+  const s=STOCK.find(x=>x.id===id);if(!s)return;
+  const nq=Math.max(0,Number(s.qty)+delta);
+  const {error}=await sb.from("taller_stock").update({qty:nq}).eq("id",id);
+  if(error){toast("Error");return;}
+  try{await sb.from("taller_stock_log").insert({stock_id:id,name:s.name,delta,reason:delta<0?"uso":"ajuste",by_user:me});}catch(e){}
+  if(nq<=Number(s.min_qty)&&!PEDIDOS.some(p=>p.stock_id===id)){try{await sb.from("taller_pedidos").insert({name:s.name,qty:Number(s.min_qty)||1,stock_id:id,by_user:"auto",status:"pendiente",note:"Bajo mínimo"});}catch(e){}}
+  toast(delta<0?`− ${s.name}`:`+ ${s.name}`);await refresh();
+});}
+function editPieza(id){needWho(()=>{const s=STOCK.find(x=>x.id===id);if(!s)return;
+  dialog(`<h3>${esc(s.name)}</h3><label class="dlbl">Cantidad</label><input id="sq" type="number" min="0" value="${Number(s.qty)}"><label class="dlbl">Mínimo (avisa por debajo)</label><input id="smin" type="number" min="0" value="${Number(s.min_qty)}"><label class="dlbl">Unidad</label><input id="sunit" value="${esc(s.unit||'ud')}"><label class="dlbl">Categoría</label><input id="scat" value="${esc(s.category||'')}"><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="savePieza('${id}')">Guardar</button></div>`);});}
+async function savePieza(id){const patch={qty:Number($("#sq").value)||0,min_qty:Number($("#smin").value)||0,unit:$("#sunit").value.trim()||"ud",category:$("#scat").value.trim()||null};closeDlg();const {error}=await sb.from("taller_stock").update(patch).eq("id",id);if(error){toast("Error");return;}toast("✓ Guardado");await refresh();}
+function askNuevaPieza(){needWho(()=>{dialog(`<h3>Nueva pieza</h3><input id="np" placeholder="Nombre (ej. Piñón)"><label class="dlbl">Categoría</label><input id="ncat" placeholder="Motor, Frenos, Ruedas…"><div class="fxrow"><div style="flex:1"><label class="dlbl">Cantidad</label><input id="nq" type="number" min="0" value="0"></div><div style="flex:1"><label class="dlbl">Mínimo</label><input id="nmin" type="number" min="0" value="0"></div><div style="width:84px"><label class="dlbl">Unidad</label><input id="nunit" value="ud"></div></div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmNuevaPieza()">Crear</button></div>`);});}
+async function confirmNuevaPieza(){const name=$("#np").value.trim();if(!name){toast("Pon un nombre");return;}const row={name,category:$("#ncat").value.trim()||null,qty:Number($("#nq").value)||0,min_qty:Number($("#nmin").value)||0,unit:$("#nunit").value.trim()||"ud"};closeDlg();const {error}=await sb.from("taller_stock").insert(row);if(error){toast("Error");return;}toast("✓ Pieza añadida");await refresh();}
+function pedirStock(id){needWho(async()=>{const s=STOCK.find(x=>x.id===id);if(!s)return;if(PEDIDOS.some(p=>p.stock_id===id)){toast("Ya está en la cesta");return;}const {error}=await sb.from("taller_pedidos").insert({name:s.name,qty:Number(s.min_qty)||1,stock_id:id,by_user:me,status:"pendiente"});if(error){toast("Error");return;}toast("🛒 A la cesta");await refresh();});}
+function pedirLibre(){needWho(()=>{dialog(`<h3>Pedir algo</h3><p>Aunque no esté todavía en el stock.</p><input id="pl" placeholder="¿Qué falta? Ej: tornillos M6"><label class="dlbl">Cantidad</label><input id="plq" type="number" min="1" value="1"><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmPedirLibre()">A la cesta</button></div>`);});}
+async function confirmPedirLibre(){const name=$("#pl").value.trim();if(!name){toast("Escribe qué falta");return;}closeDlg();const {error}=await sb.from("taller_pedidos").insert({name,qty:Number($("#plq").value)||1,by_user:me,status:"pendiente"});if(error){toast("Error");return;}toast("🛒 A la cesta");await refresh();}
+function verCesta(){
+  if(!PEDIDOS.length){dialog(`<h3>Cesta de pedidos</h3><p>Vacía. Lo que haya que pedir aparece aquí solo.</p><div class="dbtns"><button class="ok" onclick="closeDlg()">Vale</button></div>`);return;}
+  const rows=PEDIDOS.map(p=>`<div class="crow"><div><b>${esc(p.name)}</b> ×${Number(p.qty)||1}<br><span style="color:var(--faint);font-size:11px">${esc(p.by_user||"")}${p.note?" · "+esc(p.note):""}</span></div><button class="sbtn cbuy" onclick="marcarComprado('${p.id}')">Comprado</button></div>`).join("");
+  dialog(`<h3>Cesta de pedidos (${PEDIDOS.length})</h3><div class="clist">${rows}</div><div class="dbtns"><button class="ok" onclick="closeDlg()">Cerrar</button></div>`);
+}
+async function marcarComprado(id){const {error}=await sb.from("taller_pedidos").update({status:"comprado"}).eq("id",id);if(error){toast("Error");return;}closeDlg();toast("✓ Comprado");await refresh();}
 
 /* ---- Tareas ---- */
 const RECLBL={none:"",diaria:"🔁 Cada día",semanal:"🔁 Cada semana",mensual:"🔁 Cada mes"};
@@ -380,9 +442,11 @@ function render(){
   else if(VIEW==="flota")v.innerHTML=renderFlota();
   else if(VIEW==="av")v.innerHTML=renderAv();
   else if(VIEW==="tareas")v.innerHTML=renderTareas();
+  else if(VIEW==="stock")v.innerHTML=renderStock();
   else if(VIEW==="admin")v.innerHTML=renderAdmin();
   const b=$("#avBadge");if(AVERIAS.length){b.textContent=AVERIAS.length;b.style.display="grid";}else b.style.display="none";
   const tb=$("#tBadge");const _mt=misTareasPend().length;if(tb){if(_mt){tb.textContent=_mt;tb.style.display="grid";}else tb.style.display="none";}
+  const sbdg=$("#sBadge");const _lo=STOCK.filter(s=>Number(s.qty)<=Number(s.min_qty)).length;if(sbdg){if(_lo){sbdg.textContent=_lo;sbdg.style.display="grid";}else sbdg.style.display="none";}
   if(me){$("#whoName").textContent=me;$("#whoDot").textContent=initials(me);}
 }
 function renderSync(){$("#sync").innerHTML=`Horas: ${esc(CFG.last_hours_sync||"—")}<br>Mant.: ${esc(CFG.last_apex_mant||"—")}`;}
