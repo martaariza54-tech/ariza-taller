@@ -111,6 +111,14 @@ main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 9
 .av .b .meta b.dm-over{color:var(--over)}.av .b .meta b.dm-soon{color:var(--soon)}.av .b .meta b.dm-ok,.av .b .meta b.dm-none{color:var(--ink)}
 .dlbl{display:block;font-size:11.5px;color:var(--muted);font-weight:700;margin:2px 0 5px}
 .av .rbtn{background:var(--ok-bg);color:var(--ok);border:0;border-radius:9px;padding:8px 11px;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap}
+.av.parado{border-color:var(--red);background:var(--red-bg)}
+.av.wait:not(.parado){border-color:var(--soon);background:var(--soon-bg)}
+.avstop{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;color:#fff;background:var(--red);border-radius:6px;padding:1px 6px;white-space:nowrap;vertical-align:1px}
+.avwait{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;color:var(--soon);background:#fff;border:1px solid var(--soon);border-radius:6px;padding:1px 6px;white-space:nowrap;vertical-align:1px}
+.avacts{display:flex;flex-direction:column;gap:6px;flex:none}
+.av .rbtn.ghost{background:var(--na-bg);color:var(--muted)}
+.chkrow{display:flex;align-items:center;gap:9px;font-size:13.5px;font-weight:600;margin-top:11px;cursor:pointer}
+.chkrow input{width:18px;height:18px;flex:none}
 .addbtn{display:block;width:100%;background:var(--red);color:#fff;border:0;border-radius:13px;padding:14px;font-weight:800;font-size:15px;cursor:pointer;box-shadow:var(--sh);margin-bottom:14px}
 .addbtn:active{transform:scale(.98)}
 
@@ -319,7 +327,7 @@ async function loadAll(){
       sb.from("taller_karts").select("*"),
       sb.from("taller_task_types").select("*").order("ord"),
       sb.from("taller_config").select("*").eq("id","app").maybeSingle(),
-      sb.from("taller_breakdowns").select("*").eq("status","open").order("created_at",{ascending:false}),
+      sb.from("taller_breakdowns").select("*").neq("status","resolved").order("created_at",{ascending:false}),
       sb.from("taller_log").select("*").order("created_at",{ascending:false}).limit(300),
       sb.from("taller_tareas").select("*").neq("status","anulada").order("due_date",{ascending:true}),
       sb.from("taller_stock").select("*").order("name",{ascending:true}),
@@ -383,6 +391,27 @@ async function doResolveAveria(id,stockId,qty){
   await addLog({kart_id:a?a.kart_id:null,type:"averia",task_name:"Avería resuelta",by_user:me,note:(a?a.descr:"")+extra});
   toast("✓ Avería resuelta"+extra);await refresh();
 }
+function askEnEspera(id){needWho(()=>{
+  const a=AVERIAS.find(x=>x.id===id);const k=a?KARTS.find(x=>x.id===a.kart_id):null;
+  dialog(`<h3>En espera de pieza</h3><p>Kart ${k?k.num:"?"} · ${a?esc(a.descr):""}</p><label class="dlbl">¿Qué pieza hace falta?</label><input id="wpart" placeholder="Ej: bomba de gasolina" value="${esc(a&&a.waiting_part||'')}"><label class="chkrow"><input type="checkbox" id="wpedir" checked> Añadirla a la cesta de pedidos</label><div style="font-size:11px;color:var(--muted);margin-top:4px">La avería no desaparece: sigue arriba marcada como "en espera", para que no parezca olvidada.</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmEnEspera('${id}')">Dejar en espera</button></div>`);
+});}
+async function confirmEnEspera(id){const part=$("#wpart").value.trim();const pedir=$("#wpedir").checked;closeDlg();await doEnEspera(id,part,pedir);}
+async function doEnEspera(id,part,pedir){
+  const a=AVERIAS.find(x=>x.id===id);const k=a?KARTS.find(x=>x.id===a.kart_id):null;
+  const {error}=await sb.from("taller_breakdowns").update({status:"en_espera",waiting_part:part||null}).eq("id",id);
+  if(error){toast("Error");return;}
+  let extra="";
+  if(pedir&&part&&!PEDIDOS.some(p=>(p.name||"").toLowerCase()===part.toLowerCase())){try{await sb.from("taller_pedidos").insert({name:part,qty:1,by_user:me,status:"pendiente",note:`Avería kart ${k?k.num:""}`});extra=" · a la cesta";}catch(e){}}
+  await addLog({kart_id:a?a.kart_id:null,type:"averia",task_name:"Avería en espera de pieza",by_user:me,note:(a?a.descr:"")+(part?` · falta: ${part}`:"")});
+  toast("⏳ En espera"+extra);await refresh();
+}
+function reabrirAveria(id){needWho(async()=>{
+  const a=AVERIAS.find(x=>x.id===id);
+  const {error}=await sb.from("taller_breakdowns").update({status:"open"}).eq("id",id);
+  if(error){toast("Error");return;}
+  await addLog({kart_id:a?a.kart_id:null,type:"averia",task_name:"Avería reactivada",by_user:me,note:a?a.descr:null});
+  toast("Reabierta");await refresh();
+});}
 
 /* ---- Stock ---- */
 function stockLow(s){return Number(s.qty)<=Number(s.min_qty);}
@@ -487,7 +516,19 @@ function render(){
 }
 function renderSync(){$("#sync").innerHTML=`Horas: ${esc(CFG.last_hours_sync||"—")}<br>Mant.: ${esc(CFG.last_apex_mant||"—")}`;}
 
-function avCard(a){const k=KARTS.find(x=>x.id===a.kart_id);return `<div class="av"><span class="pr ${esc(a.priority||'media')}"></span><div class="b"><div class="t">Kart ${k?k.num:"?"} · ${k?esc(k.model):""}</div><div class="m">${esc(a.descr)}</div><div class="meta">${esc(a.by_user||"")} · ${fmtDate(a.created_at)}</div></div><button class="rbtn" onclick="askResolve('${a.id}')">Resuelta</button></div>`;}
+function diasParadoTxt(a){const d=daysBetween((a.created_at||"").slice(0,10),today());return d<=0?"hoy":(d===1?"1 día":d+" días");}
+function avCard(a){
+  const k=KARTS.find(x=>x.id===a.kart_id);
+  const parado=a.priority==="alta";
+  const esp=a.status==="en_espera";
+  let estado="";
+  if(parado)estado+=`<span class="avstop">🛑 ${diasParadoTxt(a)} parado</span>`;
+  if(esp)estado+=`<span class="avwait">⏳ Falta${a.waiting_part?": "+esc(a.waiting_part):" pieza"}</span>`;
+  const acts=esp
+    ? `<button class="rbtn ghost" onclick="reabrirAveria('${a.id}')">Reabrir</button><button class="rbtn" onclick="askResolve('${a.id}')">Resuelta</button>`
+    : `<button class="rbtn ghost" onclick="askEnEspera('${a.id}')">En espera</button><button class="rbtn" onclick="askResolve('${a.id}')">Resuelta</button>`;
+  return `<div class="av ${parado?'parado':''} ${esp?'wait':''}"><span class="pr ${esc(a.priority||'media')}"></span><div class="b"><div class="t">Kart ${k?k.num:"?"} · ${k?esc(k.model):""} ${estado}</div><div class="m">${esc(a.descr)}</div><div class="meta">${esc(a.by_user||"")} · ${fmtDate(a.created_at)}</div></div><div class="avacts">${acts}</div></div>`;
+}
 function groupSeverity(rows){let s=0;for(const r of rows){if(r.st==="over")s+=(r.rem!=null?Math.abs(r.rem):0)+15;else if(r.st==="soon")s+=2;}return s;}
 function renderYA(){
   const groups=[];
@@ -497,11 +538,18 @@ function renderYA(){
   }
   groups.sort((a,b)=>b.sev-a.sev);
   const nOver=groups.reduce((s,g)=>s+g.rows.filter(r=>r.st==="over").length,0);
+  const parados=AVERIAS.filter(a=>a.priority==="alta");
+  const otras=AVERIAS.filter(a=>a.priority!=="alta");
   let h=`<div class="viewhead"><h1>Hacer YA</h1><span class="cnt">${AVERIAS.length+groups.length} pendientes · por urgencia</span></div>`;
-  h+=`<div class="summary"><div class="schip sred"><b>${AVERIAS.length}</b><span>Averías</span></div><div class="schip sred"><b>${nOver}</b><span>Vencidas</span></div><div class="schip sgreen"><b>${KARTS.length-groups.length}</b><span>Al día</span></div></div>`;
-  if(AVERIAS.length){
-    h+=`<div class="ylbl ylbl-red">⚠️ Averías · kart parado</div><div class="avgrid">`;
-    for(const a of AVERIAS)h+=avCard(a);
+  h+=`<div class="summary"><div class="schip ${parados.length?'sred':'sgreen'}"><b>${parados.length}</b><span>Parados</span></div><div class="schip sred"><b>${nOver}</b><span>Vencidas</span></div><div class="schip sgreen"><b>${KARTS.length-groups.length}</b><span>Al día</span></div></div>`;
+  if(parados.length){
+    h+=`<div class="ylbl ylbl-red">🛑 Karts parados · ¡a por ellos ya!</div><div class="avgrid">`;
+    for(const a of parados)h+=avCard(a);
+    h+=`</div>`;
+  }
+  if(otras.length){
+    h+=`<div class="ylbl">⚠️ Averías · andan pero con fallo</div><div class="avgrid">`;
+    for(const a of otras)h+=avCard(a);
     h+=`</div>`;
   }
   if(groups.length){
@@ -526,10 +574,13 @@ function renderFlota(){
   return h+`</div>`;
 }
 function renderAv(){
-  let h=`<div class="viewhead"><h1>Averías</h1><span class="cnt">${AVERIAS.length} abiertas</span></div>`;
+  const pr={alta:0,media:1,baja:2};
+  const sorted=AVERIAS.slice().sort((a,b)=>(pr[a.priority]??1)-(pr[b.priority]??1));
+  const nEsp=AVERIAS.filter(a=>a.status==="en_espera").length;
+  let h=`<div class="viewhead"><h1>Averías</h1><span class="cnt">${AVERIAS.length} activas${nEsp?` · ${nEsp} en espera`:""}</span></div>`;
   h+=`<button class="addbtn" onclick="askAveria()">+ Reportar avería</button>`;
   if(!AVERIAS.length)return h+`<div class="empty"><div class="ico">🔧</div><b>Sin averías abiertas</b><span>Reporta aquí cualquier problema que veas en un kart.</span></div>`;
-  h+=`<div class="avgrid">`;for(const a of AVERIAS)h+=avCard(a);h+=`</div>`;
+  h+=`<div class="avgrid">`;for(const a of sorted)h+=avCard(a);h+=`</div>`;
   return h;
 }
 function renderAdmin(){
