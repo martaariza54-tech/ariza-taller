@@ -120,6 +120,13 @@ main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 9
 .chkrow{display:flex;align-items:center;gap:9px;font-size:13.5px;font-weight:600;margin-top:11px;cursor:pointer}
 .chkrow input{width:18px;height:18px;flex:none}
 .addbtn{display:block;width:100%;background:var(--red);color:#fff;border:0;border-radius:13px;padding:14px;font-weight:800;font-size:15px;cursor:pointer;box-shadow:var(--sh);margin-bottom:14px}
+.fleetbtn{display:block;width:100%;background:var(--brand);color:#fff;border:0;border-radius:13px;padding:13px;font-weight:800;font-size:14.5px;cursor:pointer;box-shadow:var(--sh);margin-bottom:12px}
+.fleetbtn.ghost2{background:var(--card);color:var(--brand);border:1.5px solid var(--brand-bg)}
+.bchks{display:flex;flex-direction:column;gap:6px;margin:6px 0 2px}
+.bchk{display:flex;align-items:center;gap:11px;padding:11px 12px;border-radius:11px;font-size:15px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:var(--card)}
+.bchk input{width:20px;height:20px;flex:none}
+.pickcol{display:flex;flex-direction:column;gap:8px;margin:6px 0 2px}
+.pickrow{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:11px;font-size:15px;font-weight:700;cursor:pointer;border:1px solid var(--line);background:var(--card);text-align:left;width:100%}
 .addbtn:active{transform:scale(.98)}
 
 .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);padding:0;margin-bottom:12px;overflow:hidden}
@@ -182,7 +189,7 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 .dlg.show .dbox{transform:scale(1)}
 .dbox h3{margin:0 0 6px;font-size:17px}
 .dbox p{margin:0 0 14px;color:var(--muted);font-size:13.5px;line-height:1.45}
-.dbox textarea,.dbox input,.dbox select{width:100%;border:1px solid var(--line);border-radius:11px;padding:11px 12px;font-size:15px;font-family:inherit;color:var(--ink);background:var(--card);margin-bottom:12px}
+.dbox textarea,.dbox input:not([type=checkbox]),.dbox select{width:100%;border:1px solid var(--line);border-radius:11px;padding:11px 12px;font-size:15px;font-family:inherit;color:var(--ink);background:var(--card);margin-bottom:12px}
 .dbox textarea{min-height:84px;resize:vertical}
 .dbtns{display:flex;gap:9px}
 .dbtns button{flex:1;border:0;border-radius:11px;padding:12px;font-weight:700;font-size:14px;cursor:pointer}
@@ -366,6 +373,45 @@ async function consumeStock(stockId,qty,reason,kartId){
   try{await sb.from("taller_stock_log").insert({stock_id:stockId,name:s.name,delta:-use,reason:reason||"uso",kart_id:kartId||null,by_user:me});}catch(e){}
   if(nq<=Number(s.min_qty)&&!PEDIDOS.some(p=>p.stock_id===stockId)){try{await sb.from("taller_pedidos").insert({name:s.name,qty:Number(s.min_qty)||1,stock_id:stockId,by_user:"auto",status:"pendiente",note:"Bajo mínimo",supplier:s.supplier||null});}catch(e){}}
   return {name:s.name,nq,low:nq<=Number(s.min_qty)};
+}
+// ---- Hacer a toda una flota de golpe ----
+function askBulkFleetPick(){needWho(()=>{
+  const models=[...new Set(KARTS.map(k=>k.model))];
+  const rows=models.map(m=>{const n=KARTS.filter(k=>k.model===m).length;return `<button class="pickrow" onclick="closeDlg();askBulkFleet('${esc(m)}')"><span class="kbadge ${MODELCLASS[m]||''}" style="width:30px;height:30px;font-size:13px">${n}</span> ${esc(m)}</button>`;}).join("");
+  dialog(`<h3>¿A qué flota?</h3><p>Elige la flota a la que le has hecho algo a todos.</p><div class="pickcol">${rows}</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button></div>`);
+});}
+function askBulkFleet(model){needWho(()=>{
+  const karts=KARTS.filter(k=>k.model===model&&k.active!==false);
+  if(!karts.length){toast("No hay karts en esa flota");return;}
+  const tipos=TYPES.filter(t=>t.models==="all"||(Array.isArray(t.models)&&t.models.includes(model))).sort((a,b)=>a.ord-b.ord);
+  if(!tipos.length){toast("Esa flota no tiene mantenimientos configurados");return;}
+  const rows=tipos.map(t=>`<label class="bchk"><input type="checkbox" class="bfk" value="${t.abbrev}"><span>${esc(t.name)}</span></label>`).join("");
+  dialog(`<h3>Hacer a toda la flota ${esc(model)}</h3><p>${karts.length} karts. Marca lo que acabas de hacerle a <b>todos</b> (aceite, ruedas…).</p><div class="bchks">${rows}</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmBulkFleet('${esc(model)}')">Marcar en los ${karts.length} karts</button></div>`);
+});}
+async function confirmBulkFleet(model){
+  const abbrs=[...document.querySelectorAll('.bfk:checked')].map(x=>x.value);
+  if(!abbrs.length){toast("Marca al menos una tarea");return;}
+  closeDlg();await doBulkFleet(model,abbrs);
+}
+async function doBulkFleet(model,abbrs){
+  const karts=KARTS.filter(k=>k.model===model&&k.active!==false);
+  const logs=[];const stockTally={};const updates=[];
+  for(const k of karts){
+    const tasks=Object.assign({},k.tasks||{});let changed=false;
+    for(const abbr of abbrs){
+      const t=TYPES.find(x=>x.abbrev===abbr);if(!t||!appliesTo(t,k))continue;
+      tasks[abbr]={h_done:totalHours(k),by:me,date_done:today()};changed=true;
+      logs.push({kart_id:k.id,type:"mant",task_abbr:abbr,task_name:t.name,by_user:me,engine_hours:engineHours(k),note:"Toda la flota "+model});
+      if(t.stock_id)stockTally[t.stock_id]=(stockTally[t.stock_id]||0)+(Number(t.stock_qty)||1);
+    }
+    if(changed)updates.push(sb.from("taller_karts").update({tasks}).eq("id",k.id));
+  }
+  if(!updates.length){toast("Nada que marcar en esa flota");return;}
+  await Promise.all(updates);
+  if(logs.length){try{await sb.from("taller_log").insert(logs);}catch(e){console.error(e);}}
+  let stkTxt="";
+  for(const sid in stockTally){const r=await consumeStock(sid,stockTally[sid],"mant",null);if(r)stkTxt+=` · −${stockTally[sid]} ${r.name}`;}
+  toast(`✓ ${updates.length} karts · ${model}${stkTxt}`);await refresh();
 }
 async function doChangeEngine(k){
   const n=(k.engine||1)+1;const engines=Array.isArray(k.engines)?k.engines.slice():[];
@@ -569,6 +615,8 @@ function renderFlota(){
   let h=`<div class="viewhead"><h1>Flota</h1><span class="cnt">${KARTS.length} karts</span></div>`;
   h+=`<div class="filters">`+models.map(m=>`<div class="fchip ${FILTER===m?'on':''}" onclick="setFilter('${m}')">${m==="all"?"Todos":esc(m)}</div>`).join("")+`</div>`;
   const list=KARTS.filter(k=>FILTER==="all"||k.model===FILTER);
+  if(FILTER!=="all")h+=`<button class="fleetbtn" onclick="askBulkFleet('${esc(FILTER)}')">✓ Hacer a toda la flota ${esc(FILTER)} · ${list.length} karts</button>`;
+  else h+=`<button class="fleetbtn ghost2" onclick="askBulkFleetPick()">✓ Hacer algo a toda una flota de golpe</button>`;
   h+=`<div class="grid">`;
   for(const k of list){const w=kartWorst(k);h+=`<div class="tile" onclick="openKart('${k.id}')"><div class="bar ${w}"></div><div class="tnum ${badgeClass(k)}">${k.num}</div><div class="tmod">${esc(k.model)}</div><div class="tst"><span class="d ${w}"></span><span class="${w}">${ST_LABEL[w]}</span></div></div>`;}
   return h+`</div>`;
