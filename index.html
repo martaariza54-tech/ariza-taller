@@ -141,6 +141,25 @@ main{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px 9
 .empty b{display:block;font-size:16px;color:var(--ink);margin-bottom:4px}
 .empty span{font-size:13.5px}
 
+body.locked header,body.locked nav{display:none}
+.muted{color:var(--muted)}
+.login{min-height:100%;display:grid;place-items:center;padding:28px 16px}
+.loginbox{width:100%;max-width:360px;text-align:center}
+.loginlogo{font-size:40px;line-height:1;margin-bottom:8px}
+.loginbox h2{font-size:20px;margin:0 0 4px;color:var(--ink)}
+.loginbox>p{color:var(--muted);font-size:13px;margin:0 0 20px}
+.logingrid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+.loginu{display:flex;flex-direction:column;align-items:center;gap:7px;padding:18px 8px;background:var(--card);border:1px solid var(--line);border-radius:16px;cursor:pointer;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.loginu:active{transform:scale(.97)}
+.lav{width:48px;height:48px;border-radius:50%;background:var(--brand-bg);color:var(--brand);display:grid;place-items:center;font-weight:800;font-size:17px}
+.lav.adm{background:var(--brand);color:#fff}
+.lnm{font-weight:800;font-size:15px}
+.lrole{font-size:11px;color:var(--faint);text-transform:uppercase;letter-spacing:.4px}
+.utag{background:var(--brand);color:#fff;font-size:10px;font-weight:800;padding:1px 6px;border-radius:6px}
+.minib{background:var(--line);border:0;border-radius:8px;padding:5px 11px;font-weight:800;font-size:12px;color:var(--ink);cursor:pointer;margin-left:6px}
+.minib.del{color:var(--red);background:var(--red-bg)}
+.addb{width:100%;margin-top:12px;background:none;border:1.5px dashed var(--line);border-radius:12px;padding:11px;font-weight:800;color:var(--brand);cursor:pointer}
+.ok.danger{background:var(--red)}
 nav{flex:none;background:var(--card);border-top:1px solid var(--line);display:flex;padding:7px 6px calc(7px + env(safe-area-inset-bottom))}
 nav button{flex:1;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 2px;color:var(--faint);font-size:10.5px;font-weight:700;cursor:pointer}
 nav button .ic{width:24px;height:24px}
@@ -254,7 +273,7 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
   <span class="tlabel">TALLER</span>
   <div class="hdr-right">
     <div class="sync" id="sync"></div>
-    <div class="whoami" onclick="pickWho()"><span class="dot" id="whoDot">?</span><span id="whoName">¿Quién?</span></div>
+    <div class="whoami" onclick="sessionMenu()"><span class="dot" id="whoDot">?</span><span id="whoName">¿Quién?</span></div>
   </div>
 </header>
 
@@ -299,9 +318,12 @@ const SOON_H=3, SOON_D=15;
 const ENGINE_TASKS=["OIL","BUJIA","EMB","CARBU","LIMP"];
 const MODELCLASS={"SR5 PRO":"m-SR5","RT10":"m-RT10","JUNIOR":"m-JUN","GTMAX":"m-GT","4T":"m-4T","BIP":"m-BIP"};
 
-let KARTS=[], TYPES=[], CFG={workers:["Carlos","Aitor","Rubén","Marta"]}, AVERIAS=[], LOG=[], TAREAS=[], TFILTER="mias", STOCK=[], PEDIDOS=[];
+let KARTS=[], TYPES=[], CFG={workers:["Carlos","Aitor","Rubén","Marta"]}, AVERIAS=[], LOG=[], TAREAS=[], TFILTER="mias", STOCK=[], PEDIDOS=[], USERS=[];
 let VIEW="ya", FILTER="all", CURK=null;
-let me=localStorage.getItem("ariza_taller_me")||"";
+let SESSION=JSON.parse(localStorage.getItem("ariza_taller_session")||"null");
+let me=SESSION?SESSION.name:"";
+function isAdmin(){return !!(SESSION&&SESSION.role==="admin");}
+async function sha(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(s)));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");}
 
 const $=s=>document.querySelector(s);
 const esc=s=>(s==null?"":String(s)).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -337,7 +359,7 @@ const ST_LABEL={over:"Atención",soon:"Pronto",ok:"Al día",na:"Sin datos"};
 
 async function loadAll(){
   try{
-    const [k,t,c,a,l,tr,st,pe]=await Promise.all([
+    const [k,t,c,a,l,tr,st,pe,us]=await Promise.all([
       sb.from("taller_karts").select("*"),
       sb.from("taller_task_types").select("*").order("ord"),
       sb.from("taller_config").select("*").eq("id","app").maybeSingle(),
@@ -345,13 +367,14 @@ async function loadAll(){
       sb.from("taller_log").select("*").order("created_at",{ascending:false}).limit(300),
       sb.from("taller_tareas").select("*").neq("status","anulada").order("due_date",{ascending:true}),
       sb.from("taller_stock").select("*").order("name",{ascending:true}),
-      sb.from("taller_pedidos").select("*").eq("status","pendiente").order("created_at",{ascending:false})
+      sb.from("taller_pedidos").select("*").eq("status","pendiente").order("created_at",{ascending:false}),
+      sb.from("taller_users").select("*").order("ord",{ascending:true})
     ]);
     if(k.error)throw k.error;
     KARTS=(k.data||[]).sort((a,b)=>{const o=["SR5 PRO","RT10","JUNIOR","GTMAX","4T","BIP"];const d=o.indexOf(a.model)-o.indexOf(b.model);return d||a.num-b.num;});
     TYPES=t.data&&t.data.length?t.data:TYPES;
     if(c.data)CFG=c.data;
-    AVERIAS=a.data||[]; LOG=l.data||[]; TAREAS=tr.data||[]; STOCK=st.data||[]; PEDIDOS=pe.data||[];
+    AVERIAS=a.data||[]; LOG=l.data||[]; TAREAS=tr.data||[]; STOCK=st.data||[]; PEDIDOS=pe.data||[]; USERS=us.data||[];
     showOffline(false); return true;
   }catch(e){console.error(e);showOffline(true,(e&&(e.message||e.hint||e.details))||String(e));return false;}
 }
@@ -549,12 +572,16 @@ function renderTareas(){
   return h;
 }
 function setTFilter(f){TFILTER=f;render();}
-function askTarea(){needWho(()=>{const ws=[...(CFG.workers||["Carlos","Aitor","Rubén","Marta"]),"Todos"];dialog(`<h3>Nueva tarea</h3><input id="ttit" placeholder="¿Qué hay que hacer? Ej: limpiar la fosa"><textarea id="tdesc" placeholder="Detalle (opcional)"></textarea><label class="dlbl">Para quién</label><select id="tass">${ws.map(w=>`<option value="${esc(w)}">${esc(w)}</option>`).join("")}</select><label class="dlbl">Fecha límite</label><input id="tdue" type="date" value="${today()}"><label class="dlbl">¿Se repite?</label><select id="trec"><option value="none">No, una sola vez</option><option value="diaria">Cada día</option><option value="semanal">Cada semana</option><option value="mensual">Cada mes</option></select><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmTarea()">Crear tarea</button></div>`);});}
+function askTarea(){needWho(()=>{const ws=[...(USERS||[]).filter(u=>u.active!==false).map(u=>u.name),"Todos"];dialog(`<h3>Nueva tarea</h3><input id="ttit" placeholder="¿Qué hay que hacer? Ej: limpiar la fosa"><textarea id="tdesc" placeholder="Detalle (opcional)"></textarea><label class="dlbl">Para quién</label><select id="tass">${ws.map(w=>`<option value="${esc(w)}">${esc(w)}</option>`).join("")}</select><label class="dlbl">Fecha límite</label><input id="tdue" type="date" value="${today()}"><label class="dlbl">¿Se repite?</label><select id="trec"><option value="none">No, una sola vez</option><option value="diaria">Cada día</option><option value="semanal">Cada semana</option><option value="mensual">Cada mes</option></select><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmTarea()">Crear tarea</button></div>`);});}
 async function confirmTarea(){const title=$("#ttit").value.trim();if(!title){toast("Escribe la tarea");return;}const row={title,descr:$("#tdesc").value.trim()||null,assigned_to:$("#tass").value,created_by:me,due_date:$("#tdue").value||null,recurrence:$("#trec").value,status:"pendiente"};closeDlg();const {error}=await sb.from("taller_tareas").insert(row);if(error){toast("Error al crear");console.error(error);return;}toast("✓ Tarea creada");await refresh();}
 function doTareaDone(id){needWho(async()=>{const t=TAREAS.find(x=>x.id===id);if(!t)return;const rec=t.recurrence&&t.recurrence!=="none"?t.recurrence:null;let patch;if(rec){patch={last_done_by:me,last_done_at:new Date().toISOString(),due_date:t.due_date?nextDue(t.due_date,rec):today()};}else{patch={status:"hecha",done_by:me,done_at:new Date().toISOString()};}const {error}=await sb.from("taller_tareas").update(patch).eq("id",id);if(error){toast("Error");return;}try{await sb.from("taller_log").insert({type:"tarea",task_name:t.title,by_user:me,note:rec?"Recurrente — renovada":"Completada"});}catch(e){}toast(rec?"✓ Hecha · vuelve a salir":"✓ Tarea hecha");await refresh();});}
 
 async function refresh(){await loadAll();if(CURK)CURK=KARTS.find(k=>k.id===CURK.id)||CURK;render();if($("#sheet").classList.contains("show")&&CURK)fillSheet();}
 function render(){
+  if(!SESSION){document.body.classList.add("locked");$("#view").innerHTML=renderLogin();return;}
+  document.body.classList.remove("locked");
+  const _ab=document.querySelector('nav button[data-v="admin"]');if(_ab)_ab.style.display=isAdmin()?"":"none";
+  if(VIEW==="admin"&&!isAdmin())VIEW="ya";
   renderSync();const v=$("#view");
   if(VIEW==="ya")v.innerHTML=renderYA();
   else if(VIEW==="flota")v.innerHTML=renderFlota();
@@ -643,7 +670,7 @@ function renderAdmin(){
   let h=`<div class="viewhead"><h1>Ajustes</h1></div>`;
   h+=`<div class="panel-t">Datos de Apex</div><div class="panel"><div class="prow"><span class="pl">Horas sincronizadas</span><span class="pv">${esc(CFG.last_hours_sync||"—")}</span></div><div class="prow"><span class="pl">Mantenimiento Apex</span><span class="pv">${esc(CFG.last_apex_mant||"—")}</span></div><div class="prow"><span class="pl">Karts en flota</span><span class="pv">${KARTS.length}</span></div></div>`;
   h+=`<div class="panel-t">Flota por modelo</div><div class="panel">`+Object.entries(byModel).map(([m,n])=>`<div class="prow"><span class="pl">${esc(m)}</span><span class="pv">${n}</span></div>`).join("")+`</div>`;
-  h+=`<div class="panel-t">Equipo</div><div class="panel">`+(CFG.workers||[]).map(w=>`<div class="prow"><span class="pl">${esc(w)}</span><span class="pv">${w===me?'tú':''}</span></div>`).join("")+`</div>`;
+  h+=`<div class="panel-t">Usuarios del taller</div><div class="panel">`+(USERS||[]).filter(u=>u.active!==false).map(u=>`<div class="prow"><span class="pl">${esc(u.name)} ${u.role==='admin'?'<span class="utag">admin</span>':''} ${u.name===me?'<span class="pv">· tú</span>':''}</span><span class="pv"><button class="minib" onclick="askResetPin('${u.id}')">PIN</button>${u.role!=='admin'?`<button class="minib del" onclick="removeUser('${u.id}','${esc(u.name)}')">quitar</button>`:''}</span></div>`).join("")+`<button class="addb" onclick="askAddUser()">+ Añadir mecánico</button></div>`;
   h+=`<div class="panel-t">Mantenimientos — cada cuánto</div><div class="panel">`+TYPES.slice().sort((a,b)=>a.ord-b.ord).map(t=>{const iv=t.interval_days?`${t.interval_days} días`:`${t.interval_hours} h`;const ml=t.models==="all"?"Todos":(Array.isArray(t.models)?t.models.join(", "):"");const exc=t.overrides&&Object.keys(t.overrides).length?" · con excepciones":"";const pz=t.stock_id?((STOCK.find(s=>s.id===t.stock_id)||{}).name||""):"";return `<div class="prow tap" onclick="editTipo('${t.abbrev}')"><span class="pl">${esc(t.name)}</span><span class="pv">cada ${iv} · ${esc(ml)}${exc}${pz?" · 🔧 "+esc(pz):""} ›</span></div>`;}).join("")+`</div><div style="font-size:11.5px;color:var(--muted);margin:6px 4px 0">Toca un mantenimiento para cambiar cada cuánto se hace o a qué karts aplica.</div>`;
   h+=`<div style="text-align:center;color:var(--faint);font-size:11.5px;margin-top:18px;line-height:1.5">Ariza Racing Circuit · App de Taller<br>Las horas y el histórico salen de Apex Timing.</div>`;
   return h;
@@ -702,9 +729,22 @@ function fillSheet(){
 
 function dialog(html){$("#dbox").innerHTML='<button class="dlgx" onclick="closeDlg()" aria-label="Cerrar">✕</button>'+html;$("#dlg").classList.add("show");}
 function closeDlg(){$("#dlg").classList.remove("show");}
-function needWho(cb){if(me){cb();return;}pickWho(cb);}
-function pickWho(cb){const ws=[...(CFG.workers||["Carlos","Aitor","Rubén","Marta"]),"Otros"];dialog(`<h3>¿Quién eres?</h3><p>Para registrar quién hace cada cosa.</p><div class="pickgrid">${ws.map(w=>`<button onclick="setWho('${esc(w)}')">${esc(w)}</button>`).join("")}</div>`);pickWho._cb=cb;}
-function setWho(w){me=w;localStorage.setItem("ariza_taller_me",w);$("#whoName").textContent=w;$("#whoDot").textContent=initials(w);closeDlg();const cb=pickWho._cb;pickWho._cb=null;if(cb)cb();}
+function needWho(cb){if(me){cb();return;}toast("Inicia sesión");}
+function renderLogin(){
+  const us=(USERS||[]).filter(u=>u.active!==false);
+  const grid=us.length?us.map(u=>`<button class="loginu" onclick="askPin('${u.id}')"><span class="lav${u.role==='admin'?' adm':''}">${esc(initials(u.name))}</span><span class="lnm">${esc(u.name)}</span><span class="lrole">${u.role==='admin'?'admin':'mecánico'}</span></button>`).join(""):`<p class="muted">No hay usuarios. Recarga la página.</p>`;
+  return `<div class="login"><div class="loginbox"><div class="loginlogo">🔧</div><h2>Taller · Ariza Racing</h2><p>Elige tu perfil y mete tu PIN para entrar.</p><div class="logingrid">${grid}</div></div></div>`;
+}
+function askPin(id){const u=(USERS||[]).find(x=>x.id===id);if(!u)return;dialog(`<h3>${esc(u.name)}</h3><p>Mete tu PIN.</p><input id="pinv" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off" onkeydown="if(event.key==='Enter')doLogin('${id}')"><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="doLogin('${id}')">Entrar</button></div>`);setTimeout(()=>{const e=$("#pinv");if(e)e.focus();},60);}
+async function doLogin(id){const u=(USERS||[]).find(x=>x.id===id);if(!u)return;const el=$("#pinv");if(!el)return;const h=await sha(el.value);if(h!==u.pin_hash){toast("PIN incorrecto");el.value="";el.focus();return;}SESSION={name:u.name,role:u.role};localStorage.setItem("ariza_taller_session",JSON.stringify(SESSION));me=u.name;closeDlg();render();}
+function sessionMenu(){if(!SESSION)return;dialog(`<h3>Sesión</h3><p>Dentro como <b>${esc(me)}</b>${isAdmin()?' · admin':''}.</p>${isAdmin()?'<p class="muted" style="font-size:12px">Gestiona los usuarios en Ajustes.</p>':''}<div class="dbtns"><button class="cancel" onclick="closeDlg()">Seguir</button><button class="ok" onclick="logout()">Cerrar sesión</button></div>`);}
+function logout(){SESSION=null;localStorage.removeItem("ariza_taller_session");me="";closeDlg();render();}
+function askAddUser(){if(!isAdmin())return;dialog(`<h3>Nuevo mecánico</h3><input id="nun" placeholder="Nombre"><label class="dlbl">PIN</label><input id="nup" type="tel" inputmode="numeric" maxlength="8" placeholder="PIN (ej. 4 cifras)"><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmAddUser()">Crear</button></div>`);}
+async function confirmAddUser(){const n=($("#nun").value||"").trim();const p=($("#nup").value||"").trim();if(!n||!p){toast("Nombre y PIN");return;}const h=await sha(p);const ord=1+Math.max(0,...(USERS||[]).map(u=>Number(u.ord)||0));const{error}=await sb.from("taller_users").insert({name:n,role:"mecanico",pin_hash:h,ord});if(error){toast("Error al crear");return;}closeDlg();await refresh();toast(n+" añadido");}
+function askResetPin(id){if(!isAdmin())return;const u=(USERS||[]).find(x=>x.id===id);if(!u)return;dialog(`<h3>Cambiar PIN · ${esc(u.name)}</h3><input id="rp" type="tel" inputmode="numeric" maxlength="8" placeholder="Nuevo PIN"><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmResetPin('${id}')">Guardar</button></div>`);}
+async function confirmResetPin(id){const p=($("#rp").value||"").trim();if(!p){toast("Mete un PIN");return;}const h=await sha(p);const{error}=await sb.from("taller_users").update({pin_hash:h}).eq("id",id);if(error){toast("Error");return;}closeDlg();await refresh();toast("PIN cambiado");}
+function removeUser(id,name){if(!isAdmin())return;dialog(`<h3>¿Quitar a ${esc(name)}?</h3><p>Ya no podrá entrar al taller.</p><div class="dbtns"><button class="cancel" onclick="closeDlg()">No</button><button class="ok danger" onclick="doRemoveUser('${id}')">Sí, quitar</button></div>`);}
+async function doRemoveUser(id){const{error}=await sb.from("taller_users").update({active:false}).eq("id",id);if(error){toast("Error");return;}closeDlg();await refresh();toast("Usuario quitado");}
 
 function askDone(id,abbr){needWho(()=>{const k=KARTS.find(x=>x.id===id);const t=TYPES.find(x=>x.abbrev===abbr);dialog(`<h3>${esc(t?t.name:abbr)}</h3><p>Kart ${k.num} · ${esc(k.model)} · a las ${totalHours(k).toFixed(1)} h. ¿Marcar como hecho ahora?</p><textarea id="dnote" placeholder="Nota (opcional): repuesto, observación…"></textarea><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmDone('${id}','${abbr}')">Marcar hecho</button></div>`);});}
 async function confirmDone(id,abbr){const note=$("#dnote").value.trim();closeDlg();const k=KARTS.find(x=>x.id===id);await doMarkDone(k,abbr,note);}
