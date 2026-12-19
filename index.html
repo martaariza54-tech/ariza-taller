@@ -202,11 +202,13 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 .hcard.motor::before{background:var(--soon)}
 .hcard.averia::before{background:var(--red)}
 .hcard.tarea::before{background:var(--brand)}
-.hcard .ht{font-weight:800;font-size:13px;color:var(--ink);line-height:1.2;margin-bottom:4px;padding-left:4px}
+.hcard .ht{font-weight:800;font-size:13px;color:var(--ink);line-height:1.2;margin-bottom:4px;padding-left:4px;padding-right:24px}
 .hcard .hh{font-size:18px;font-weight:800;color:var(--brand);line-height:1;padding-left:4px}
 .hcard .hh small{font-size:11px;font-weight:700;color:var(--muted)}
 .hcard .hmeta{font-size:10.5px;color:var(--faint);margin-top:5px;padding-left:4px;line-height:1.35}
 .hcard .hnote{font-size:11px;color:var(--muted);margin-top:4px;padding-left:4px;line-height:1.3}
+.hcard .hdel{position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:50%;border:0;background:var(--bg);color:var(--faint);font-size:11px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0;z-index:2}
+.hcard .hdel:active{background:var(--red-bg);color:var(--red)}
 
 .dlg{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:22px;opacity:0;pointer-events:none;transition:opacity .18s}
 .dlg.show{opacity:1;pointer-events:auto}
@@ -403,6 +405,32 @@ async function consumeStock(stockId,qty,reason,kartId){
   try{await sb.from("taller_stock_log").insert({stock_id:stockId,name:s.name,delta:-use,reason:reason||"uso",kart_id:kartId||null,by_user:me});}catch(e){}
   if(nq<=Number(s.min_qty)&&!PEDIDOS.some(p=>p.stock_id===stockId)){try{await sb.from("taller_pedidos").insert({name:s.name,qty:Number(s.min_qty)||1,stock_id:stockId,by_user:"auto",status:"pendiente",note:"Bajo mínimo",supplier:s.supplier||null});}catch(e){}}
   return {name:s.name,nq,low:nq<=Number(s.min_qty)};
+}
+// ---- Borrar un registro del histórico (corregir un marcado por error) ----
+function askDelLog(id){
+  const l=LOG.find(x=>x.id===id);if(!l)return;
+  const isMant=l.type==="mant"&&l.task_abbr;
+  const msg=isMant?`Se borrará este <b>${esc(l.task_name||l.task_abbr)}</b>. El kart volverá a como estaba antes (volverá a tocar).`:`Se borrará este registro del histórico. Ojo: solo quita el registro, no deshace el cambio en sí.`;
+  dialog(`<h3>¿Borrar este registro?</h3><p>${msg}</p><div class="dbtns"><button class="cancel" onclick="closeDlg()">No</button><button class="ok danger" onclick="doDelLog('${id}')">Sí, borrar</button></div>`);
+}
+async function doDelLog(id){
+  const l=LOG.find(x=>x.id===id);closeDlg();if(!l)return;
+  const {error}=await sb.from("taller_log").delete().eq("id",id);
+  if(error){toast("No se pudo borrar");console.error(error);return;}
+  if(l.type==="mant"&&l.task_abbr&&l.kart_id){
+    const k=KARTS.find(x=>x.id===l.kart_id);
+    const {data:rem}=await sb.from("taller_log").select("total_hours,created_at,by_user").eq("kart_id",l.kart_id).eq("task_abbr",l.task_abbr).eq("type","mant").order("created_at",{ascending:false}).limit(1);
+    if(k){
+      const tasks=Object.assign({},k.tasks||{});
+      if(rem&&rem.length){const p=rem[0];tasks[l.task_abbr]={h_done:p.total_hours,by:p.by_user,date_done:(p.created_at||"").slice(0,10)};}
+      else{delete tasks[l.task_abbr];}
+      await sb.from("taller_karts").update({tasks}).eq("id",k.id);
+    }
+    const t=TYPES.find(x=>x.abbrev===l.task_abbr);
+    if(t&&t.stock_id){const s=STOCK.find(x=>x.id===t.stock_id);if(s){try{await sb.from("taller_stock").update({qty:Number(s.qty)+(Number(t.stock_qty)||1)}).eq("id",t.stock_id);await sb.from("taller_stock_log").insert({stock_id:t.stock_id,name:s.name,delta:(Number(t.stock_qty)||1),reason:"corrección",kart_id:l.kart_id,by_user:me});}catch(e){}}}
+  }
+  toast("✓ Registro borrado");
+  await refresh();
 }
 // ---- Hacer a toda una flota de golpe ----
 function askBulkFleetPick(){needWho(()=>{
@@ -720,7 +748,7 @@ function fillSheet(){
       const cls=l.type==="motor"?"motor":l.type==="averia"?"averia":l.type==="tarea"?"tarea":"";
       const icon=l.type==="motor"?"🔧 ":l.type==="averia"?"⚠️ ":"";
       const hrs=(l.total_hours!=null)?`<div class="hh">${Number(l.total_hours).toFixed(0)}<small> h</small></div>`:"";
-      h+=`<div class="hcard ${cls}"><div class="ht">${icon}${esc(l.task_name||l.task_abbr||"")}</div>${hrs}<div class="hmeta">${fmtDate(l.created_at)} · ${esc(l.by_user||"")}</div>${l.note?`<div class="hnote">${esc(l.note)}</div>`:""}</div>`;
+      h+=`<div class="hcard ${cls}"><button class="hdel" onclick="askDelLog('${l.id}')" title="Borrar">✕</button><div class="ht">${icon}${esc(l.task_name||l.task_abbr||"")}</div>${hrs}<div class="hmeta">${fmtDate(l.created_at)} · ${esc(l.by_user||"")}</div>${l.note?`<div class="hnote">${esc(l.note)}</div>`:""}</div>`;
     }
     h+=`</div></div>`;
   }
