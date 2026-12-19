@@ -176,11 +176,18 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 .act:active{transform:scale(.97)}
 .act.brand{background:var(--brand);color:#fff;border-color:var(--brand)}
 .act.ghost{color:var(--muted)}
-.hist{padding:4px 18px 0}
-.hline{font-size:12px;color:var(--muted);padding:7px 0;border-top:1px solid var(--line2);display:flex;gap:8px}
-.hline:first-child{border-top:0}
-.hline b{color:var(--ink);font-weight:700}
-.hline .hd{margin-left:auto;color:var(--faint);white-space:nowrap}
+.hist{padding:4px 16px 0}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:2px}
+.hcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 11px 10px;position:relative;overflow:hidden;box-shadow:var(--sh)}
+.hcard::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--ok)}
+.hcard.motor::before{background:var(--soon)}
+.hcard.averia::before{background:var(--red)}
+.hcard.tarea::before{background:var(--brand)}
+.hcard .ht{font-weight:800;font-size:13px;color:var(--ink);line-height:1.2;margin-bottom:4px;padding-left:4px}
+.hcard .hh{font-size:18px;font-weight:800;color:var(--brand);line-height:1;padding-left:4px}
+.hcard .hh small{font-size:11px;font-weight:700;color:var(--muted)}
+.hcard .hmeta{font-size:10.5px;color:var(--faint);margin-top:5px;padding-left:4px;line-height:1.35}
+.hcard .hnote{font-size:11px;color:var(--muted);margin-top:4px;padding-left:4px;line-height:1.3}
 
 .dlg{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:22px;opacity:0;pointer-events:none;transition:opacity .18s}
 .dlg.show{opacity:1;pointer-events:auto}
@@ -357,7 +364,7 @@ async function doMarkDone(k,abbr,note){
   const t=TYPES.find(x=>x.abbrev===abbr);const tasks=Object.assign({},k.tasks||{});
   tasks[abbr]={h_done:totalHours(k),by:me,date_done:today()};
   if(await saveKart(k,{tasks})){
-    await addLog({kart_id:k.id,type:"mant",task_abbr:abbr,task_name:t?t.name:abbr,by_user:me,engine_hours:engineHours(k),note:note||null});
+    await addLog({kart_id:k.id,type:"mant",task_abbr:abbr,task_name:t?t.name:abbr,by_user:me,engine_hours:engineHours(k),total_hours:totalHours(k),note:note||null});
     let extra="";
     if(t&&t.stock_id){const r=await consumeStock(t.stock_id,t.stock_qty||1,"mant",k.id);if(r){extra=` · −${t.stock_qty||1} ${r.name}`;if(r.low)extra+=" ⚠️";}}
     toast(`✓ ${t?t.name:abbr} · kart ${k.num}${extra}`);await refresh();
@@ -401,7 +408,7 @@ async function doBulkFleet(model,abbrs){
     for(const abbr of abbrs){
       const t=TYPES.find(x=>x.abbrev===abbr);if(!t||!appliesTo(t,k))continue;
       tasks[abbr]={h_done:totalHours(k),by:me,date_done:today()};changed=true;
-      logs.push({kart_id:k.id,type:"mant",task_abbr:abbr,task_name:t.name,by_user:me,engine_hours:engineHours(k),note:"Toda la flota "+model});
+      logs.push({kart_id:k.id,type:"mant",task_abbr:abbr,task_name:t.name,by_user:me,engine_hours:engineHours(k),total_hours:totalHours(k),note:"Toda la flota "+model});
       if(t.stock_id)stockTally[t.stock_id]=(stockTally[t.stock_id]||0)+(Number(t.stock_qty)||1);
     }
     if(changed)updates.push(sb.from("taller_karts").update({tasks}).eq("id",k.id));
@@ -418,7 +425,7 @@ async function doChangeEngine(k){
   engines.push({n,at_hours:totalHours(k),at_date:today(),by:me});
   const tasks=Object.assign({},k.tasks||{});
   ENGINE_TASKS.forEach(ab=>{if(TYPES.find(t=>t.abbrev===ab&&appliesTo(t,k)))tasks[ab]={h_done:totalHours(k),by:me,date_done:today()};});
-  if(await saveKart(k,{engine:n,engine_since:totalHours(k),engines,tasks})){await addLog({kart_id:k.id,type:"motor",task_name:`Cambio a motor ${n}`,by_user:me,engine_hours:0,note:`A las ${totalHours(k).toFixed(1)} h totales`});toast(`✓ Motor ${n} · kart ${k.num}`);await refresh();}
+  if(await saveKart(k,{engine:n,engine_since:totalHours(k),engines,tasks})){await addLog({kart_id:k.id,type:"motor",task_name:`Cambio a motor ${n}`,by_user:me,engine_hours:0,total_hours:totalHours(k),note:`A las ${totalHours(k).toFixed(1)} h totales`});toast(`✓ Motor ${n} · kart ${k.num}`);await refresh();}
 }
 async function doSaveNote(k,txt){if(await saveKart(k,{note:txt})){toast("Nota guardada");await refresh();}}
 async function doReportAveria(k,descr,priority){const {error}=await sb.from("taller_breakdowns").insert({kart_id:k.id,descr,priority,status:"open",by_user:me});if(error){toast("Error");return;}await addLog({kart_id:k.id,type:"averia",task_name:"Avería reportada",by_user:me,note:descr});toast(`✓ Avería · kart ${k.num}`);await refresh();}
@@ -680,7 +687,16 @@ function fillSheet(){
   h+=`<div class="sec-t">Mantenimiento</div><div class="tlist">`;
   for(const r of rows)h+=`<div class="tline"><span class="tdot ${r.st}"></span><div class="tinfo"><div class="tn">${esc(r.t.name)}</div><div class="ts">${r.st==="na"?"Sin registro en Apex":r.elapsed+" · últ. "+(r.last||"—")}</div></div><span class="badge ${r.st}">${r.txt}</span><button class="btn-done" onclick="askDone('${k.id}','${r.t.abbrev}')">Hecho</button></div>`;
   h+=`</div>`;
-  if(klog.length){h+=`<div class="sec-t">Histórico reciente</div><div class="hist">`;for(const l of klog){const icon=l.type==="motor"?"🔧":l.type==="averia"?"⚠️":"✓";h+=`<div class="hline"><span>${icon}</span><div><b>${esc(l.task_name||l.task_abbr||"")}</b>${l.note?" · "+esc(l.note):""}<br><span style="color:var(--faint)">${esc(l.by_user||"")}</span></div><span class="hd">${fmtDate(l.created_at)}</span></div>`;}h+=`</div>`;}
+  if(klog.length){
+    h+=`<div class="sec-t">Histórico reciente</div><div class="hist"><div class="hgrid">`;
+    for(const l of klog){
+      const cls=l.type==="motor"?"motor":l.type==="averia"?"averia":l.type==="tarea"?"tarea":"";
+      const icon=l.type==="motor"?"🔧 ":l.type==="averia"?"⚠️ ":"";
+      const hrs=(l.total_hours!=null)?`<div class="hh">${Number(l.total_hours).toFixed(0)}<small> h</small></div>`:"";
+      h+=`<div class="hcard ${cls}"><div class="ht">${icon}${esc(l.task_name||l.task_abbr||"")}</div>${hrs}<div class="hmeta">${fmtDate(l.created_at)} · ${esc(l.by_user||"")}</div>${l.note?`<div class="hnote">${esc(l.note)}</div>`:""}</div>`;
+    }
+    h+=`</div></div>`;
+  }
   $("#sheet").innerHTML=h;$("#sheet").scrollTop=0;
 }
 
