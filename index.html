@@ -177,8 +177,8 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 .sheet-h .nm{font-size:20px;font-weight:800}
 .sheet-h .md{font-size:12px;color:var(--muted);font-weight:600;margin-top:2px}
 .sheet-h .x{margin-left:auto;background:var(--bg);border:0;width:34px;height:34px;border-radius:50%;font-size:18px;color:var(--muted);cursor:pointer}
-.hrsbox{display:flex;gap:10px;padding:14px 18px 4px}
-.hrscell{flex:1;background:var(--bg);border-radius:12px;padding:11px 12px}
+.hrsbox{display:flex;gap:10px;padding:14px 18px 4px;flex-wrap:wrap}
+.hrscell{flex:1 1 90px;min-width:90px;background:var(--bg);border-radius:12px;padding:11px 12px}
 .hrscell .l{font-size:11px;color:var(--muted);font-weight:700}
 .hrscell .v{font-size:20px;font-weight:800;margin-top:2px}
 .hrscell .v small{font-size:12px;font-weight:700;color:var(--muted)}
@@ -334,6 +334,14 @@ function fmtDate(d){if(!d)return"";const p=d.slice(0,10).split("-");return p.len
 function daysBetween(a,b){return Math.floor((new Date(b)-new Date(a))/86400000);}
 const totalHours=k=>Number(k.seed_hours||0);
 const engineHours=k=>Math.max(0,totalHours(k)-Number(k.engine_since||0));
+function engineRows(k){
+  const tot=totalHours(k);
+  const ch=(Array.isArray(k.engines)?k.engines.slice():[]).filter(e=>e&&e.at_hours!=null).sort((a,b)=>Number(a.at_hours)-Number(b.at_hours));
+  const bounds=[0,...ch.map(e=>Number(e.at_hours)),tot];
+  const rows=[];
+  for(let i=1;i<bounds.length;i++)rows.push({n:i,hours:Math.max(0,bounds[i]-bounds[i-1]),current:i===bounds.length-1});
+  return rows;
+}
 function initials(n){return(n||"?").trim().charAt(0).toUpperCase();}
 function appliesTo(t,k){const m=t.models;return m==="all"||(Array.isArray(m)&&m.includes(k.model));}
 function intervalHours(t,k){if(t.overrides&&t.overrides[k.model]!=null)return Number(t.overrides[k.model]);return t.interval_hours!=null?Number(t.interval_hours):null;}
@@ -736,7 +744,7 @@ function fillSheet(){
   const k=CURK;const rows=tasksForKart(k).sort((a,b)=>RANK[b.st]-RANK[a.st]||a.t.ord-b.t.ord);
   const klog=LOG.filter(l=>l.kart_id===k.id).slice(0,12);
   let h=`<div class="grip"></div><div class="sheet-h"><div class="kbadge ${badgeClass(k)}">${k.num}</div><div><div class="nm">Kart ${k.num}</div><div class="md">${esc(k.model)}</div></div><button class="x" onclick="closeSheet()">✕</button></div>
-  <div class="hrsbox"><div class="hrscell"><div class="l">Horas totales</div><div class="v">${totalHours(k).toFixed(1)}<small> h</small></div></div><div class="hrscell"><div class="l">Motor ${k.engine||1}</div><div class="v">${engineHours(k).toFixed(1)}<small> h</small></div></div></div>`;
+  <div class="hrsbox"><div class="hrscell"><div class="l">Horas totales</div><div class="v">${totalHours(k).toFixed(1)}<small> h</small></div></div>${engineRows(k).map((r,_i,_a)=>`<div class="hrscell"><div class="l">Motor ${r.n}${_a.length>1&&r.current?' · actual':''}</div><div class="v">${r.hours.toFixed(1)}<small> h</small></div></div>`).join("")}</div>`;
   if(k.note)h+=`<div class="notebox"><span>📝</span><div class="nt">${esc(k.note)}</div></div>`;
   h+=`<div class="actions"><button class="act brand" onclick="askDoneMenu('${k.id}')">✓ Marcar hecho</button><button class="act" onclick="askEngine('${k.id}')">🔧 Cambiar motor</button><button class="act" onclick="askNote('${k.id}')">📝 Nota</button><button class="act ghost" onclick="askAveria('${k.id}')">⚠️ Avería</button></div>`;
   h+=`<div class="sec-t">Mantenimiento</div><div class="tlist">`;
