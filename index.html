@@ -350,6 +350,13 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 #taller .titem{background:#141f36;border-radius:10px;padding:9px 11px;margin-bottom:6px;font-size:14px}
 #taller .titem b{color:#ffd43b}
 #taller .tempty{color:#6b7a94;font-size:13px}
+#nitrofab{position:fixed;right:14px;bottom:80px;z-index:9000;display:flex;flex-direction:column;align-items:flex-end;gap:7px}
+#nitrofab .nfabwrap{display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+#nitrofab .nfabst{background:#111;color:#fff;font-size:12px;padding:5px 10px;border-radius:12px;max-width:62vw;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+#nitrofab .nfabh{background:#fff;border:1px solid #d0d0d0;color:#444;font-size:12px;padding:5px 10px;border-radius:14px;cursor:pointer}
+#nitrofab .nfabh.on{background:#e6f7ea;border-color:#2f9e44;color:#1a7a32;font-weight:700}
+#nitrofab .nfab{width:60px;height:60px;border-radius:50%;border:none;background:#e30613;color:#fff;font-size:27px;cursor:pointer;box-shadow:0 6px 16px rgba(227,6,19,.4);align-self:flex-end}
+#nitrofab .nfab.live{animation:tpulse 1.2s infinite}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -693,7 +700,7 @@ async function confirmTarea(){const title=$("#ttit").value.trim();if(!title){toa
 function doTareaDone(id){needWho(async()=>{const t=TAREAS.find(x=>x.id===id);if(!t)return;const rec=t.recurrence&&t.recurrence!=="none"?t.recurrence:null;let patch;if(rec){patch={last_done_by:me,last_done_at:new Date().toISOString(),due_date:t.due_date?nextDue(t.due_date,rec):today()};}else{patch={status:"hecha",done_by:me,done_at:new Date().toISOString()};}const {error}=await sb.from("taller_tareas").update(patch).eq("id",id);if(error){toast("Error");return;}try{await sb.from("taller_log").insert({type:"tarea",task_name:t.title,by_user:me,note:rec?"Recurrente — renovada":"Completada"});}catch(e){}toast(rec?"✓ Hecha · vuelve a salir":"✓ Tarea hecha");await refresh();});}
 
 async function refresh(){await loadAll();if(CURK)CURK=KARTS.find(k=>k.id===CURK.id)||CURK;render();if($("#sheet").classList.contains("show")&&CURK)fillSheet();}
-function render(){
+function render(){ensureFab();
   if(!SESSION){document.body.classList.add("locked");$("#view").innerHTML=renderLogin();return;}
   document.body.classList.remove("locked");
   const _ab=document.querySelector('nav button[data-v="admin"]');if(_ab)_ab.style.display=isAdmin()?"":"none";
@@ -785,6 +792,7 @@ function renderAdmin(){
   const byModel={};KARTS.forEach(k=>byModel[k.model]=(byModel[k.model]||0)+1);
   let h=`<div class="viewhead"><h1>Ajustes</h1></div>`;
   h+=`<button class="fleetbtn" onclick="enterTaller()" style="margin-bottom:12px">🖥️ Abrir modo taller (tablet con voz "Nitro")</button>`;
+  h+=`<div class="panel-t">Prioridad para Nitro</div><div class="panel"><p class="muted" style="font-size:12px;margin:0 0 8px">Un aviso que Nitro tendrá en cuenta por encima del orden normal (p. ej. una carrera). También puedes decírselo hablando.</p><textarea id="nprio" style="width:100%;min-height:54px;box-sizing:border-box" placeholder="Ej: Domingo hay carrera, van los 390: prioridad para ellos aunque haya otros parados.">${esc((typeof CFG!=="undefined"&&CFG&&CFG.nitro_prioridad)||"")}</textarea><div style="display:flex;gap:8px;margin-top:8px"><button class="addb" onclick="savePrioridad()">Guardar prioridad</button><button class="minib" onclick="borrarPrioridad()">Quitar</button></div></div>`;
   h+=`<div class="panel-t">Datos de Apex</div><div class="panel"><div class="prow"><span class="pl">Horas sincronizadas</span><span class="pv">${esc(CFG.last_hours_sync||"—")}</span></div><div class="prow"><span class="pl">Mantenimiento Apex</span><span class="pv">${esc(CFG.last_apex_mant||"—")}</span></div><div class="prow"><span class="pl">Karts en flota</span><span class="pv">${KARTS.length}</span></div></div>`;
   h+=`<div class="panel-t">Flota por modelo</div><div class="panel">`+Object.entries(byModel).map(([m,n])=>`<div class="prow"><span class="pl">${esc(m)}</span><span class="pv">${n}</span></div>`).join("")+`</div>`;
   h+=`<div class="panel-t">Usuarios del taller</div><div class="panel">`+(USERS||[]).filter(u=>u.active!==false).map(u=>`<div class="prow"><span class="pl">${esc(u.name)} ${u.role==='admin'?'<span class="utag">admin</span>':''} ${u.name===me?'<span class="pv">· tú</span>':''}</span><span class="pv"><button class="minib" onclick="askResetPin('${u.id}')">PIN</button>${u.role!=='admin'?`<button class="minib del" onclick="removeUser('${u.id}','${esc(u.name)}')">quitar</button>`:''}</span></div>`).join("")+`<button class="addb" onclick="askAddUser()">+ Añadir mecánico</button></div>`;
@@ -854,7 +862,7 @@ function renderLogin(){
   return `<div class="login"><div class="loginbox"><div class="loginlogo">🔧</div><h2>Taller · Ariza Racing</h2><p>Elige tu perfil y mete tu PIN para entrar.</p><div class="logingrid">${grid}</div></div></div>`;
 }
 function askPin(id){const u=(USERS||[]).find(x=>x.id===id);if(!u)return;dialog(`<h3>${esc(u.name)}</h3><p>Mete tu PIN.</p><input id="pinv" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" autocomplete="off" onkeydown="if(event.key==='Enter')doLogin('${id}')"><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="doLogin('${id}')">Entrar</button></div>`);setTimeout(()=>{const e=$("#pinv");if(e)e.focus();},60);}
-async function doLogin(id){const u=(USERS||[]).find(x=>x.id===id);if(!u)return;const el=$("#pinv");if(!el)return;const h=await sha(el.value);if(h!==u.pin_hash){toast("PIN incorrecto");el.value="";el.focus();return;}SESSION={name:u.name,role:u.role};localStorage.setItem("ariza_taller_session",JSON.stringify(SESSION));me=u.name;closeDlg();render();}
+async function doLogin(id){const u=(USERS||[]).find(x=>x.id===id);if(!u)return;const el=$("#pinv");if(!el)return;const h=await sha(el.value);if(h!==u.pin_hash){toast("PIN incorrecto");el.value="";el.focus();return;}SESSION={name:u.name,role:u.role};localStorage.setItem("ariza_taller_session",JSON.stringify(SESSION));me=u.name;closeDlg();render();if(location.hash==="#taller")enterTaller();else if(NITROHANDS)startWake();}
 function sessionMenu(){if(!SESSION)return;dialog(`<h3>Sesión</h3><p>Dentro como <b>${esc(me)}</b>${isAdmin()?' · admin':''}.</p>${isAdmin()?'<p class="muted" style="font-size:12px">Gestiona los usuarios en Ajustes.</p>':''}<div class="dbtns"><button class="cancel" onclick="closeDlg()">Seguir</button><button class="ok" onclick="logout()">Cerrar sesión</button></div>`);}
 function logout(){SESSION=null;localStorage.removeItem("ariza_taller_session");me="";closeDlg();render();}
 function askAddUser(){if(!isAdmin())return;dialog(`<h3>Nuevo mecánico</h3><input id="nun" placeholder="Nombre"><label class="dlbl">PIN</label><input id="nup" type="tel" inputmode="numeric" maxlength="8" placeholder="PIN (ej. 4 cifras)"><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmAddUser()">Crear</button></div>`);}
@@ -878,10 +886,17 @@ async function confirmAveria(){const id=$("#akart").value,descr=$("#adescr").val
 
 /* ---- Modo taller: kiosco en tablet + Nitro por voz ("Nitro…") ---- */
 const NITRO_AGENT="agent_0801macz5sstf5ds00h3258zyrbw";
-let TALLER_ON=false, WAKE=null, NITROCONV=null, NITROBUSY=false, TALLER_TIMER=null, ELEVEN_CONV=null, WAKESTATE='Di: "Nitro…"';
+let TALLER_ON=false, WAKE=null, NITROCONV=null, NITROBUSY=false, TALLER_TIMER=null, ELEVEN_CONV=null, WAKESTATE='Toca para hablar';
+let NITROHANDS=localStorage.getItem("ariza_nitro_hands")==="1";
 async function loadEleven(){ if(ELEVEN_CONV)return ELEVEN_CONV; const m=await import("https://cdn.jsdelivr.net/npm/@elevenlabs/client/+esm"); ELEVEN_CONV=m.Conversation; return ELEVEN_CONV; }
-function enterTaller(){ TALLER_ON=true; let ov=document.getElementById("taller"); if(!ov){ov=document.createElement("div");ov.id="taller";document.body.appendChild(ov);} ov.style.display="flex"; WAKESTATE='Di: "Nitro…"'; renderTaller(); if(TALLER_TIMER)clearInterval(TALLER_TIMER); TALLER_TIMER=setInterval(()=>{if(TALLER_ON&&!NITROBUSY)loadAll().then(()=>renderTaller());},60000); startWake(); }
-function exitTaller(){ TALLER_ON=false; stopWake(); stopNitro(); NITROBUSY=false; const ov=document.getElementById("taller"); if(ov)ov.style.display="none"; if(TALLER_TIMER){clearInterval(TALLER_TIMER);TALLER_TIMER=null;} render(); }
+function ensureFab(){ if(!SESSION){const f0=document.getElementById("nitrofab");if(f0)f0.remove();return;} let f=document.getElementById("nitrofab"); if(!f){f=document.createElement("div");f.id="nitrofab";document.body.appendChild(f);} renderFab(); }
+function renderFab(){ const f=document.getElementById("nitrofab"); if(!f)return; f.style.display=TALLER_ON?"none":"flex"; const live=NITROBUSY?"live":""; f.innerHTML=`<div class="nfabwrap"><div class="nfabst">${esc(WAKESTATE)}</div><button class="nfabh ${NITROHANDS?'on':''}" onclick="toggleHands()">${NITROHANDS?'🟢 Manos libres':'⚪ Manos libres'}</button></div><button class="nfab ${live}" onclick="onWake()" title="Hablar con Nitro">🎤</button>`; }
+function toggleHands(){ NITROHANDS=!NITROHANDS; localStorage.setItem("ariza_nitro_hands",NITROHANDS?"1":"0"); if(NITROHANDS){WAKESTATE='Di: "Nitro…"';startWake();}else{stopWake();WAKESTATE='Toca para hablar';} nitroStatus(); }
+function nitroStatus(){ renderFab(); if(TALLER_ON)renderTaller(); }
+async function savePrioridad(){ const el=document.getElementById("nprio"); const v=(el?el.value:"").trim(); const {error}=await sb.from("taller_config").update({nitro_prioridad:v||null}).eq("id","app"); if(error){toast("Error");return;} if(typeof CFG!=="undefined"&&CFG)CFG.nitro_prioridad=v||null; toast(v?"Prioridad guardada":"Prioridad quitada"); }
+async function borrarPrioridad(){ const {error}=await sb.from("taller_config").update({nitro_prioridad:null}).eq("id","app"); if(error){toast("Error");return;} if(typeof CFG!=="undefined"&&CFG)CFG.nitro_prioridad=null; const el=document.getElementById("nprio"); if(el)el.value=""; toast("Prioridad quitada"); }
+function enterTaller(){ TALLER_ON=true; let ov=document.getElementById("taller"); if(!ov){ov=document.createElement("div");ov.id="taller";document.body.appendChild(ov);} ov.style.display="flex"; renderFab(); WAKESTATE='Di: "Nitro…"'; renderTaller(); if(TALLER_TIMER)clearInterval(TALLER_TIMER); TALLER_TIMER=setInterval(()=>{if(TALLER_ON&&!NITROBUSY)loadAll().then(()=>renderTaller());},60000); startWake(); }
+function exitTaller(){ TALLER_ON=false; const ov=document.getElementById("taller"); if(ov)ov.style.display="none"; if(TALLER_TIMER){clearInterval(TALLER_TIMER);TALLER_TIMER=null;} if(!NITROHANDS){stopWake();stopNitro();NITROBUSY=false;WAKESTATE='Toca para hablar';} render(); }
 function renderTaller(){
   const ov=document.getElementById("taller"); if(!ov)return;
   const parados=AVERIAS.filter(a=>a.status!=="resolved");
@@ -891,11 +906,11 @@ function renderTaller(){
   const vencH=venc.length?venc.slice(0,12).map(g=>`<div class="titem">🔧 <b>Kart ${g.k.num}</b> ${esc(g.k.model)} · ${g.rows.map(r=>esc(r.t.name)).join(", ")}</div>`).join(""):`<div class="tempty">Todo al día 👍</div>`;
   ov.innerHTML=`<div class="thead"><h2>TALLER · Ariza Racing</h2><button class="tx" onclick="exitTaller()">✕ Salir</button></div><div class="orb ${live}">🎤</div><div class="ost">${esc(WAKESTATE)}</div><button class="tbtn" onclick="onWake()">Hablar con Nitro</button><div class="tcols"><div class="tcol"><h3>Parados / averías</h3>${paradosH}</div><div class="tcol"><h3>Mantenimiento vencido</h3>${vencH}</div></div>`;
 }
-function startWake(){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){WAKESTATE='Pulsa "Hablar con Nitro" (este navegador no escucha solo)';renderTaller();return;} stopWake(); try{ WAKE=new SR(); WAKE.lang="es-ES"; WAKE.continuous=true; WAKE.interimResults=true; WAKE.onresult=(e)=>{for(let i=e.resultIndex;i<e.results.length;i++){const t=(e.results[i][0].transcript||"").toLowerCase(); if(t.includes("nitro")){onWake();return;}}}; WAKE.onend=()=>{if(TALLER_ON&&!NITROBUSY){try{WAKE.start();}catch(_){}}}; WAKE.onerror=()=>{}; WAKE.start(); WAKESTATE='Di: "Nitro…"'; renderTaller(); }catch(_){ WAKESTATE='Pulsa "Hablar con Nitro"'; renderTaller(); } }
+function startWake(){ const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR){WAKESTATE='Tu navegador no escucha solo; toca el micro';nitroStatus();return;} stopWake(); try{ WAKE=new SR(); WAKE.lang="es-ES"; WAKE.continuous=true; WAKE.interimResults=true; WAKE.onresult=(e)=>{for(let i=e.resultIndex;i<e.results.length;i++){const t=(e.results[i][0].transcript||"").toLowerCase(); if(t.includes("nitro")){onWake();return;}}}; WAKE.onend=()=>{if((TALLER_ON||NITROHANDS)&&!NITROBUSY){try{WAKE.start();}catch(_){}}}; WAKE.onerror=()=>{}; WAKE.start(); WAKESTATE='Di: "Nitro…"'; nitroStatus(); }catch(_){ WAKESTATE='Toca el micro para hablar'; nitroStatus(); } }
 function stopWake(){ if(WAKE){try{WAKE.onend=null;WAKE.onresult=null;WAKE.stop();}catch(_){} WAKE=null;} }
-async function onWake(){ if(NITROBUSY)return; NITROBUSY=true; stopWake(); WAKESTATE="Conectando…"; renderTaller(); try{ const Conv=await loadEleven(); NITROCONV=await Conv.startSession({agentId:NITRO_AGENT,connectionType:"webrtc",dynamicVariables:{usuario:(me||"Taller")},onModeChange:(m)=>{WAKESTATE=(m&&m.mode==="speaking")?"Nitro habla…":"Te escucho…";renderTaller();},onDisconnect:()=>{endNitro();},onError:(err)=>{console.error("Nitro",err);WAKESTATE="Error de conexión con Nitro";endNitro();}}); WAKESTATE="Te escucho…"; renderTaller(); }catch(e){ console.error("Nitro start",e); WAKESTATE="No se pudo abrir Nitro"; NITROBUSY=false; renderTaller(); if(TALLER_ON)setTimeout(startWake,1500); } }
+async function onWake(){ if(NITROBUSY)return; NITROBUSY=true; stopWake(); WAKESTATE="Conectando…"; nitroStatus(); try{ const Conv=await loadEleven(); NITROCONV=await Conv.startSession({agentId:NITRO_AGENT,connectionType:"webrtc",dynamicVariables:{usuario:(me||"Taller")},onModeChange:(m)=>{WAKESTATE=(m&&m.mode==="speaking")?"Nitro habla…":"Te escucho…";nitroStatus();},onDisconnect:()=>{endNitro();},onError:(err)=>{console.error("Nitro",err);WAKESTATE="Error de conexión con Nitro";endNitro();}}); WAKESTATE="Te escucho…"; nitroStatus(); }catch(e){ console.error("Nitro start",e); WAKESTATE="No se pudo abrir Nitro"; NITROBUSY=false; nitroStatus(); if(TALLER_ON||NITROHANDS)setTimeout(startWake,1500); } }
 function stopNitro(){ if(NITROCONV){try{NITROCONV.endSession();}catch(_){} NITROCONV=null;} }
-function endNitro(){ stopNitro(); NITROBUSY=false; if(TALLER_ON){WAKESTATE='Di: "Nitro…"';renderTaller();startWake();} }
+function endNitro(){ stopNitro(); NITROBUSY=false; if(TALLER_ON||NITROHANDS){WAKESTATE='Di: "Nitro…"';nitroStatus();startWake();}else{WAKESTATE='Toca para hablar';nitroStatus();} }
 
 function go(v){VIEW=v;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.v===v));$("main").scrollTop=0;render();}
 function setFilter(m){FILTER=m;render();}
@@ -903,7 +918,7 @@ let toastT;function toast(msg){const t=$("#toast");t.textContent=msg;t.classList
 
 (async function(){
   const ok=await loadAll();render();$("#loader").classList.add("hide");
-  if(location.hash==="#taller"&&SESSION)enterTaller();
+  if(location.hash==="#taller"&&SESSION)enterTaller();else if(NITROHANDS&&SESSION)startWake();
   setInterval(async()=>{if(!document.hidden&&!$("#dlg").classList.contains("show")){await loadAll();render();if($("#sheet").classList.contains("show")&&CURK){CURK=KARTS.find(k=>k.id===CURK.id)||CURK;fillSheet();}}},45000);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});
 })();
