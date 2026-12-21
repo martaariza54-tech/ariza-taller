@@ -309,6 +309,34 @@ nav .nbdg em{position:absolute;top:-4px;right:50%;margin-right:-20px;background:
 <div class="dlg" id="dlg"><div class="bk" onclick="closeDlg()"></div><div class="dbox" id="dbox"></div></div>
 <div class="toast" id="toast"></div>
 
+<style>
+.pk{margin:4px 0 2px}
+.pkq{width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(128,128,128,.35);background:rgba(128,128,128,.08);font-size:15px;box-sizing:border-box}
+.pkres{max-height:190px;overflow:auto;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.pklbl{font-size:11px;color:var(--muted,#888);text-transform:uppercase;letter-spacing:.04em;margin:6px 2px 2px}
+.pkempty{font-size:12px;color:var(--muted,#888);padding:8px 2px}
+.pkrow{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;padding:9px 11px;border-radius:10px;border:1px solid rgba(128,128,128,.25);background:rgba(128,128,128,.06);cursor:pointer;font-size:13.5px}
+.pkrow.on{border-color:#2f9e44;background:rgba(47,158,68,.15)}
+.pkrow .pkn{font-weight:600;flex:1;min-width:0}
+.pkrow .pkm{font-size:11px;color:var(--muted,#888);white-space:nowrap}
+.pkchosen{margin-top:6px}
+.pkhint{font-size:11.5px;color:var(--faint,#aaa);padding:4px 2px}
+.pkchip{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:9px;background:rgba(47,158,68,.13);margin-top:4px}
+.pkchip .pkcn{flex:1;font-size:13px;font-weight:600;min-width:0}
+.pkchip .pkcq{width:66px;padding:5px 7px;border-radius:7px;border:1px solid rgba(128,128,128,.4);background:#fff;color:#111;font-size:13px}
+.pkchip .pku{font-size:11px;color:var(--muted,#888)}
+.pkchip .pkx{border:none;background:none;color:var(--muted,#888);font-size:15px;cursor:pointer;padding:2px 4px}
+.pkauto{font-size:12.5px;background:rgba(47,158,68,.13);border-radius:8px;padding:7px 10px;margin:2px 0 6px}
+.mchk2{flex:1;font-size:13px}
+.mvlist{max-height:60vh;overflow:auto;display:flex;flex-direction:column;gap:2px;margin-top:4px}
+.mvrow{display:flex;align-items:center;gap:10px;padding:7px 4px;border-bottom:1px solid rgba(128,128,128,.15)}
+.mvd{min-width:44px;text-align:center;font-weight:700;font-size:13px;border-radius:7px;padding:3px 4px}
+.mvd.neg{color:#c92a2a;background:rgba(201,42,42,.1)}
+.mvd.pos{color:#2f9e44;background:rgba(47,158,68,.12)}
+.mvinfo{flex:1;min-width:0}
+.mvn{font-size:13px;font-weight:600}
+.mvm{font-size:11px;color:var(--muted,#888)}
+</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 /* ============ Ariza · Taller — Supabase ============ */
@@ -320,7 +348,7 @@ const SOON_H=3, SOON_D=15;
 const ENGINE_TASKS=["OIL","BUJIA","EMB","CARBU","LIMP"];
 const MODELCLASS={"SR5 PRO":"m-SR5","RT10":"m-RT10","JUNIOR":"m-JUN","GTMAX":"m-GT","4T":"m-4T","BIP":"m-BIP"};
 
-let KARTS=[], TYPES=[], CFG={workers:["Carlos","Aitor","Rubén","Marta"]}, AVERIAS=[], LOG=[], TAREAS=[], TFILTER="mias", STOCK=[], PEDIDOS=[], USERS=[];
+let KARTS=[], TYPES=[], CFG={workers:["Carlos","Aitor","Rubén","Marta"]}, AVERIAS=[], LOG=[], TAREAS=[], TFILTER="mias", STOCK=[], PEDIDOS=[], USERS=[], STOCKLOG=[], FREQ={};
 let VIEW="ya", FILTER="all", CURK=null;
 let SESSION=JSON.parse(localStorage.getItem("ariza_taller_session")||"null");
 let me=SESSION?SESSION.name:"";
@@ -369,7 +397,7 @@ const ST_LABEL={over:"Atención",soon:"Pronto",ok:"Al día",na:"Sin datos"};
 
 async function loadAll(){
   try{
-    const [k,t,c,a,l,tr,st,pe,us]=await Promise.all([
+    const [k,t,c,a,l,tr,st,pe,us,sl]=await Promise.all([
       sb.from("taller_karts").select("*"),
       sb.from("taller_task_types").select("*").order("ord"),
       sb.from("taller_config").select("*").eq("id","app").maybeSingle(),
@@ -378,13 +406,15 @@ async function loadAll(){
       sb.from("taller_tareas").select("*").neq("status","anulada").order("due_date",{ascending:true}),
       sb.from("taller_stock").select("*").order("name",{ascending:true}),
       sb.from("taller_pedidos").select("*").eq("status","pendiente").order("created_at",{ascending:false}),
-      sb.from("taller_users").select("*").order("ord",{ascending:true})
+      sb.from("taller_users").select("*").order("ord",{ascending:true}),
+      sb.from("taller_stock_log").select("*").order("created_at",{ascending:false}).limit(500)
     ]);
     if(k.error)throw k.error;
     KARTS=(k.data||[]).sort((a,b)=>{const o=["SR5 PRO","RT10","JUNIOR","GTMAX","4T","BIP"];const d=o.indexOf(a.model)-o.indexOf(b.model);return d||a.num-b.num;});
     TYPES=t.data&&t.data.length?t.data:TYPES;
     if(c.data)CFG=c.data;
-    AVERIAS=a.data||[]; LOG=l.data||[]; TAREAS=tr.data||[]; STOCK=st.data||[]; PEDIDOS=pe.data||[]; USERS=us.data||[];
+    AVERIAS=a.data||[]; LOG=l.data||[]; TAREAS=tr.data||[]; STOCK=st.data||[]; PEDIDOS=pe.data||[]; USERS=us.data||[]; STOCKLOG=(sl&&sl.data)||[];
+    FREQ={};STOCKLOG.forEach(m=>{if(m.stock_id&&Number(m.delta)<0)FREQ[m.stock_id]=(FREQ[m.stock_id]||0)+1;});
     showOffline(false); return true;
   }catch(e){console.error(e);showOffline(true,(e&&(e.message||e.hint||e.details))||String(e));return false;}
 }
@@ -393,27 +423,55 @@ function showOffline(on,err){const o=$("#offline");o.classList.toggle("show",on)
 
 async function saveKart(k,patch){const {error}=await sb.from("taller_karts").update(patch).eq("id",k.id);if(error){toast("Error al guardar");console.error(error);return false;}Object.assign(k,patch);return true;}
 async function addLog(row){try{await sb.from("taller_log").insert(row);}catch(e){console.error(e);}}
-async function doMarkDone(k,abbr,note){
+async function doMarkDone(k,abbr,note,sels){
   const t=TYPES.find(x=>x.abbrev===abbr);const tasks=Object.assign({},k.tasks||{});
   tasks[abbr]={h_done:totalHours(k),by:me,date_done:today()};
   if(await saveKart(k,{tasks})){
     await addLog({kart_id:k.id,type:"mant",task_abbr:abbr,task_name:t?t.name:abbr,by_user:me,engine_hours:engineHours(k),total_hours:totalHours(k),note:note||null});
     let extra="";
-    if(t&&t.stock_id){const r=await consumeStock(t.stock_id,t.stock_qty||1,"mant",k.id);if(r){extra=` · −${t.stock_qty||1} ${r.name}`;if(r.low)extra+=" ⚠️";}}
+    if(t&&t.stock_id){const q=taskStockQty(t,k);const r=await consumeStock(t.stock_id,q,"mant",k.id);if(r){extra=` · −${q} ${r.name}`;if(r.low)extra+=" ⚠️";}}
+    for(const se of (sels||[])){if(t&&t.stock_id===se.stockId)continue;const r=await consumeStock(se.stockId,se.qty,"mant",k.id);if(r){extra+=` · −${se.qty} ${r.name}`;if(r.low)extra+=" ⚠️";}}
     toast(`✓ ${t?t.name:abbr} · kart ${k.num}${extra}`);await refresh();
   }
 }
 // Descuenta una pieza del stock, lo registra en el histórico y, si queda bajo mínimo, la mete sola en la cesta.
 async function consumeStock(stockId,qty,reason,kartId){
   const s=STOCK.find(x=>x.id===stockId);if(!s)return null;
-  const use=Math.max(1,Number(qty)||1);
-  const nq=Math.max(0,Number(s.qty)-use);
+  let use=Number(qty);if(!isFinite(use)||use<=0)use=1;
+  const nq=Math.round(Math.max(0,Number(s.qty)-use)*100)/100;
   const {error}=await sb.from("taller_stock").update({qty:nq}).eq("id",stockId);
   if(error)return null;
   try{await sb.from("taller_stock_log").insert({stock_id:stockId,name:s.name,delta:-use,reason:reason||"uso",kart_id:kartId||null,by_user:me});}catch(e){}
   if(nq<=Number(s.min_qty)&&!PEDIDOS.some(p=>p.stock_id===stockId)){try{await sb.from("taller_pedidos").insert({name:s.name,qty:Number(s.min_qty)||1,stock_id:stockId,by_user:"auto",status:"pendiente",note:"Bajo mínimo",supplier:s.supplier||null});}catch(e){}}
   return {name:s.name,nq,low:nq<=Number(s.min_qty)};
 }
+// ---- Cuántas unidades gasta una tarea en este kart (cantidad por modelo si está puesta) ----
+function taskStockQty(t,k){if(!t)return 1;const bm=t.stock_qty_by_model;if(bm&&k&&bm[k.model]!=null)return Number(bm[k.model])||1;return Number(t.stock_qty)||1;}
+
+// ---- Selector rápido de piezas: frecuentes primero + buscador, una o varias ----
+let PK={sel:{}};
+function pkFreqList(){return STOCK.slice().sort((a,b)=>((FREQ[b.id]||0)-(FREQ[a.id]||0))||(a.name||"").localeCompare(b.name||""));}
+function partPickerHTML(){return `<div class="pk"><input id="pkq" class="pkq" placeholder="Buscar pieza por nombre o referencia…" oninput="pkFilter(this.value)" autocomplete="off"><div id="pkres" class="pkres"></div><div id="pkchosen" class="pkchosen"></div></div>`;}
+function pkOpenInit(preset){PK={sel:Object.assign({},preset||{})};pkFilter("");pkRenderChosen();}
+function pkFilter(q){
+  q=(q||"").trim().toLowerCase();
+  let list, lbl;
+  if(!q){list=pkFreqList().slice(0,8);lbl="Frecuentes";}
+  else{list=STOCK.filter(s=>(s.name||"").toLowerCase().includes(q)||(s.note||"").toLowerCase().includes(q)||(s.category||"").toLowerCase().includes(q)).slice(0,25);lbl="";}
+  const res=$("#pkres");if(!res)return;
+  if(!list.length){res.innerHTML=`<div class="pkempty">Sin resultados para "${esc(q)}"</div>`;return;}
+  res.innerHTML=(lbl?`<div class="pklbl">${lbl}</div>`:"")+list.map(s=>{const on=PK.sel[s.id]!=null;const lo=Number(s.qty)<=Number(s.min_qty);return `<button type="button" class="pkrow ${on?'on':''}" onclick="pkToggle('${s.id}')"><span class="pkn">${esc(s.name)}</span><span class="pkm">${Number(s.qty)} ${esc(s.unit||'ud')}${lo?' ⚠️':''}${s.supplier?' · '+esc(s.supplier):''}</span></button>`;}).join("");
+}
+function pkToggle(id){if(PK.sel[id]!=null)delete PK.sel[id];else PK.sel[id]=1;pkFilter($("#pkq")?$("#pkq").value:"");pkRenderChosen();}
+function pkQty(id,v){const n=Number(v);PK.sel[id]=(isFinite(n)&&n>0)?n:1;}
+function pkRemove(id){delete PK.sel[id];pkFilter($("#pkq")?$("#pkq").value:"");pkRenderChosen();}
+function pkRenderChosen(){
+  const el=$("#pkchosen");if(!el)return;const ids=Object.keys(PK.sel);
+  if(!ids.length){el.innerHTML=`<div class="pkhint">No has marcado ninguna pieza. (Opcional — toca una de arriba si has gastado alguna.)</div>`;return;}
+  el.innerHTML=`<div class="pklbl">Se descontará del stock</div>`+ids.map(id=>{const s=STOCK.find(x=>x.id===id);if(!s)return"";return `<div class="pkchip"><span class="pkcn">${esc(s.name)}</span><input type="number" min="0" step="0.1" value="${PK.sel[id]}" class="pkcq" onchange="pkQty('${id}',this.value)" oninput="pkQty('${id}',this.value)"><span class="pku">${esc(s.unit||'ud')}</span><button type="button" class="pkx" onclick="pkRemove('${id}')">✕</button></div>`;}).join("");
+}
+function pkSelections(){return Object.keys(PK.sel).map(id=>({stockId:id,qty:Number(PK.sel[id])||1}));}
+
 // ---- Borrar un registro del histórico (corregir un marcado por error) ----
 function askDelLog(id){
   const l=LOG.find(x=>x.id===id);if(!l)return;
@@ -435,7 +493,7 @@ async function doDelLog(id){
       await sb.from("taller_karts").update({tasks}).eq("id",k.id);
     }
     const t=TYPES.find(x=>x.abbrev===l.task_abbr);
-    if(t&&t.stock_id){const s=STOCK.find(x=>x.id===t.stock_id);if(s){try{await sb.from("taller_stock").update({qty:Number(s.qty)+(Number(t.stock_qty)||1)}).eq("id",t.stock_id);await sb.from("taller_stock_log").insert({stock_id:t.stock_id,name:s.name,delta:(Number(t.stock_qty)||1),reason:"corrección",kart_id:l.kart_id,by_user:me});}catch(e){}}}
+    if(t&&t.stock_id){const s=STOCK.find(x=>x.id===t.stock_id);if(s){const q=taskStockQty(t,k);try{await sb.from("taller_stock").update({qty:Math.round((Number(s.qty)+q)*100)/100}).eq("id",t.stock_id);await sb.from("taller_stock_log").insert({stock_id:t.stock_id,name:s.name,delta:q,reason:"corrección",kart_id:l.kart_id,by_user:me});}catch(e){}}}
   }
   toast("✓ Registro borrado");
   await refresh();
@@ -468,7 +526,7 @@ async function doBulkFleet(model,abbrs){
       const t=TYPES.find(x=>x.abbrev===abbr);if(!t||!appliesTo(t,k))continue;
       tasks[abbr]={h_done:totalHours(k),by:me,date_done:today()};changed=true;
       logs.push({kart_id:k.id,type:"mant",task_abbr:abbr,task_name:t.name,by_user:me,engine_hours:engineHours(k),total_hours:totalHours(k),note:"Toda la flota "+model});
-      if(t.stock_id)stockTally[t.stock_id]=(stockTally[t.stock_id]||0)+(Number(t.stock_qty)||1);
+      if(t.stock_id)stockTally[t.stock_id]=(stockTally[t.stock_id]||0)+taskStockQty(t,k);
     }
     if(changed)updates.push(sb.from("taller_karts").update({tasks}).eq("id",k.id));
   }
@@ -490,16 +548,16 @@ async function doSaveNote(k,txt){if(await saveKart(k,{note:txt})){toast("Nota gu
 async function doReportAveria(k,descr,priority){const {error}=await sb.from("taller_breakdowns").insert({kart_id:k.id,descr,priority,status:"open",by_user:me});if(error){toast("Error");return;}await addLog({kart_id:k.id,type:"averia",task_name:"Avería reportada",by_user:me,note:descr});toast(`✓ Avería · kart ${k.num}`);await refresh();}
 function askResolve(id){needWho(()=>{
   const a=AVERIAS.find(x=>x.id===id);const k=a?KARTS.find(x=>x.id===a.kart_id):null;
-  const opts=`<option value="">Ninguna</option>`+STOCK.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join("");
-  dialog(`<h3>Avería resuelta</h3><p>Kart ${k?k.num:"?"} · ${a?esc(a.descr):""}</p><label class="dlbl">¿Has gastado alguna pieza?</label><div class="fxrow"><select id="rpart">${opts}</select><input id="rpq" type="number" min="1" value="1" style="width:72px"></div><div style="font-size:11px;color:var(--muted);margin-top:3px">Si pones una pieza, baja sola del stock.</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmResolve('${id}')">Marcar resuelta</button></div>`);
+  dialog(`<h3>Avería resuelta</h3><p>Kart ${k?k.num:"?"} · ${a?esc(a.descr):""}</p><label class="dlbl">¿Has gastado alguna pieza? (opcional)</label>${partPickerHTML()}<div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmResolve('${id}')">Marcar resuelta</button></div>`);
+  pkOpenInit();
 });}
-async function confirmResolve(id){const stockId=$("#rpart").value||null;const qty=Number($("#rpq").value)||1;closeDlg();await doResolveAveria(id,stockId,qty);}
-async function doResolveAveria(id,stockId,qty){
+async function confirmResolve(id){const sels=pkSelections();closeDlg();await doResolveAveria(id,sels);}
+async function doResolveAveria(id,sels){
   const a=AVERIAS.find(x=>x.id===id);
   const {error}=await sb.from("taller_breakdowns").update({status:"resolved",resolved_by:me,resolved_at:new Date().toISOString()}).eq("id",id);
   if(error){toast("Error");return;}
   let extra="";
-  if(stockId){const r=await consumeStock(stockId,qty||1,"averia",a?a.kart_id:null);if(r){extra=` · −${qty||1} ${r.name}`;if(r.low)extra+=" ⚠️";}}
+  for(const se of (sels||[])){const r=await consumeStock(se.stockId,se.qty,"averia",a?a.kart_id:null);if(r){extra+=` · −${se.qty} ${r.name}`;if(r.low)extra+=" ⚠️";}}
   await addLog({kart_id:a?a.kart_id:null,type:"averia",task_name:"Avería resuelta",by_user:me,note:(a?a.descr:"")+extra});
   toast("✓ Avería resuelta"+extra);await refresh();
 }
@@ -531,7 +589,7 @@ function renderStock(){
   const low=STOCK.filter(stockLow);
   let h=`<div class="viewhead"><h1>Stock</h1><span class="cnt">${STOCK.length} piezas</span></div>`;
   if(low.length)h+=`<div class="ylbl ylbl-red">⚠️ ${low.length} ${low.length===1?'pieza':'piezas'} bajo mínimo — hay que pedir</div>`;
-  h+=`<div class="stbtns"><button class="stbtn" onclick="askNuevaPieza()">+ Pieza</button><button class="stbtn" onclick="pedirLibre()">Pedir algo que no está</button><button class="stbtn cart" onclick="verCesta()">🛒 Cesta${PEDIDOS.length?" ("+PEDIDOS.length+")":""}</button></div>`;
+  h+=`<div class="stbtns"><button class="stbtn" onclick="askNuevaPieza()">+ Pieza</button><button class="stbtn" onclick="pedirLibre()">Pedir algo que no está</button><button class="stbtn cart" onclick="verCesta()">🛒 Cesta${PEDIDOS.length?" ("+PEDIDOS.length+")":""}</button><button class="stbtn" onclick="verMovimientos()">📜 Movimientos</button></div>`;
   const cats={};STOCK.forEach(s=>{const c=s.category||"Otros";(cats[c]=cats[c]||[]).push(s);});
   for(const cat of Object.keys(cats).sort()){
     h+=`<div class="ylbl">${esc(cat)}</div><div class="avgrid">`;
@@ -571,6 +629,14 @@ function verCesta(){
   dialog(`<h3>Cesta (${PEDIDOS.length})</h3><p>Agrupado por proveedor — así sabes qué pedir a cada uno.</p><div class="clist">${body}</div><div class="dbtns"><button class="ok" onclick="closeDlg()">Cerrar</button></div>`);
 }
 async function marcarComprado(id){const {error}=await sb.from("taller_pedidos").update({status:"comprado"}).eq("id",id);if(error){toast("Error");return;}closeDlg();toast("✓ Comprado");await refresh();}
+function kartLabel(id){const k=KARTS.find(x=>x.id===id);return k?("kart "+k.num):"";}
+const MVREASON={mant:"mantenimiento",averia:"avería",ajuste:"ajuste",uso:"uso","corrección":"corrección"};
+function verMovimientos(){
+  const rows=(STOCKLOG||[]).slice(0,150);
+  if(!rows.length){dialog(`<h3>Movimientos de stock</h3><p>Aún no hay movimientos. Aquí verás cada entrada y salida de piezas, con quién y cuándo.</p><div class="dbtns"><button class="ok" onclick="closeDlg()">Vale</button></div>`);return;}
+  const body=rows.map(m=>{const d=Number(m.delta);const pos=d>=0;const kl=m.kart_id?kartLabel(m.kart_id):"";const rs=MVREASON[m.reason]||esc(m.reason||"");return `<div class="mvrow"><div class="mvd ${pos?'pos':'neg'}">${pos?'+':''}${d}</div><div class="mvinfo"><div class="mvn">${esc(m.name||"")}</div><div class="mvm">${rs}${kl?" · "+kl:""} · ${esc(m.by_user||"")} · ${fmtDate(m.created_at)}</div></div></div>`;}).join("");
+  dialog(`<h3>Movimientos de stock</h3><p>Últimos ${rows.length} — para comprobar que todo cuadra.</p><div class="mvlist">${body}</div><div class="dbtns"><button class="ok" onclick="closeDlg()">Cerrar</button></div>`);
+}
 
 /* ---- Tareas ---- */
 const RECLBL={none:"",diaria:"🔁 Cada día",semanal:"🔁 Cada semana",mensual:"🔁 Cada mes"};
@@ -720,7 +786,7 @@ function editTipo(abbr){needWho(()=>{
   const ov=t.overrides||{};
   const partOpts=`<option value="">Ninguna</option>`+STOCK.map(s=>`<option value="${s.id}" ${t.stock_id===s.id?'selected':''}>${esc(s.name)}</option>`).join("");
   const rows=MODELS.map(m=>{const eff=ov[m]!=null?ov[m]:gen;const chk=applset.includes(m)?"checked":"";return `<div class="mrow"><label class="mchk"><input type="checkbox" class="emdl" data-m="${esc(m)}" ${chk}> ${esc(m)}</label><input type="number" min="1" class="emiv" data-m="${esc(m)}" value="${eff}"></div>`;}).join("");
-  dialog(`<h3>${esc(t.name)}</h3><p>Cada cuánto se hace y a qué karts aplica.</p><label class="dlbl">Cada cuánto (general)</label><div class="fxrow"><input id="eiv" type="number" min="1" value="${gen}" oninput="document.querySelectorAll('.emiv').forEach(x=>x.value=this.value)"><select id="eunit"><option value="h" ${unit==="h"?"selected":""}>horas</option><option value="d" ${unit==="d"?"selected":""}>días</option></select></div><label class="dlbl">Karts a los que aplica (y ajuste fino)</label><div class="mrows">${rows}</div><label class="dlbl">¿Gasta una pieza del stock al hacerlo?</label><div class="fxrow"><select id="epart">${partOpts}</select><input id="epq" type="number" min="1" value="${t.stock_qty||1}" style="width:76px" title="Cuántas gasta"></div><div style="font-size:11px;color:var(--muted);margin-top:3px">Al marcarlo hecho, se descuenta sola del stock.</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="saveTipo('${abbr}')">Guardar</button></div>`);
+  dialog(`<h3>${esc(t.name)}</h3><p>Cada cuánto se hace y a qué karts aplica.</p><label class="dlbl">Cada cuánto (general)</label><div class="fxrow"><input id="eiv" type="number" min="1" value="${gen}" oninput="document.querySelectorAll('.emiv').forEach(x=>x.value=this.value)"><select id="eunit"><option value="h" ${unit==="h"?"selected":""}>horas</option><option value="d" ${unit==="d"?"selected":""}>días</option></select></div><label class="dlbl">Karts a los que aplica (y ajuste fino)</label><div class="mrows">${rows}</div><label class="dlbl">¿Gasta una pieza del stock al hacerlo?</label><div class="fxrow"><select id="epart">${partOpts}</select><input id="epq" type="number" min="0" step="0.1" value="${t.stock_qty||1}" style="width:76px" title="Cantidad general"></div><div style="font-size:11px;color:var(--muted);margin-top:3px">Al marcarlo hecho, se descuenta sola del stock.</div><div class="dlbl" style="margin-top:8px">Cantidad por modelo (solo si cambia · ej. litros de aceite)</div><div class="mrows">${MODELS.map(m=>{const qm=(t.stock_qty_by_model&&t.stock_qty_by_model[m]!=null)?t.stock_qty_by_model[m]:"";return `<div class="mrow"><span class="mchk2">${esc(m)}</span><input type="number" min="0" step="0.1" class="eqm" data-m="${esc(m)}" value="${qm}" placeholder="${t.stock_qty||1}"></div>`;}).join("")}</div><div style="font-size:11px;color:var(--muted);margin-top:3px">Vacío = usa la cantidad general. Rellena solo donde cambie.</div><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="saveTipo('${abbr}')">Guardar</button></div>`);
 });}
 async function saveTipo(abbr){
   const gen=Number($("#eiv").value)||0;const unit=$("#eunit").value;
@@ -731,7 +797,8 @@ async function saveTipo(abbr){
   const models=checked.length===MODELS.length?"all":checked;
   const stock_id=$("#epart")&&$("#epart").value?$("#epart").value:null;
   const stock_qty=stock_id?(Number($("#epq").value)||1):null;
-  const patch={interval_hours:unit==="h"?gen:null,interval_days:unit==="d"?gen:null,models,overrides:Object.keys(ov).length?ov:null,stock_id,stock_qty};
+  let sqbm=null;if(stock_id){const o={};document.querySelectorAll('.eqm').forEach(x=>{const v=(x.value||"").trim();if(v!==""){const n=Number(v);if(isFinite(n)&&n>0)o[x.dataset.m]=n;}});if(Object.keys(o).length)sqbm=o;}
+  const patch={interval_hours:unit==="h"?gen:null,interval_days:unit==="d"?gen:null,models,overrides:Object.keys(ov).length?ov:null,stock_id,stock_qty,stock_qty_by_model:sqbm};
   closeDlg();
   const {error}=await sb.from("taller_task_types").update(patch).eq("abbrev",abbr);
   if(error){toast("Error al guardar");console.error(error);return;}
@@ -782,10 +849,11 @@ async function confirmResetPin(id){const p=($("#rp").value||"").trim();if(!p){to
 function removeUser(id,name){if(!isAdmin())return;dialog(`<h3>¿Quitar a ${esc(name)}?</h3><p>Ya no podrá entrar al taller.</p><div class="dbtns"><button class="cancel" onclick="closeDlg()">No</button><button class="ok danger" onclick="doRemoveUser('${id}')">Sí, quitar</button></div>`);}
 async function doRemoveUser(id){const{error}=await sb.from("taller_users").update({active:false}).eq("id",id);if(error){toast("Error");return;}closeDlg();await refresh();toast("Usuario quitado");}
 
-function askDone(id,abbr){needWho(()=>{const k=KARTS.find(x=>x.id===id);const t=TYPES.find(x=>x.abbrev===abbr);dialog(`<h3>${esc(t?t.name:abbr)}</h3><p>Kart ${k.num} · ${esc(k.model)} · a las ${totalHours(k).toFixed(1)} h. ¿Marcar como hecho ahora?</p><textarea id="dnote" placeholder="Nota (opcional): repuesto, observación…"></textarea><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmDone('${id}','${abbr}')">Marcar hecho</button></div>`);});}
-async function confirmDone(id,abbr){const note=$("#dnote").value.trim();closeDlg();const k=KARTS.find(x=>x.id===id);await doMarkDone(k,abbr,note);}
-function askDoneMenu(id){needWho(()=>{const k=KARTS.find(x=>x.id===id);const rows=tasksForKart(k).sort((a,b)=>a.t.ord-b.t.ord);dialog(`<h3>Marcar hecho</h3><p>Kart ${k.num} · elige el mantenimiento:</p><select id="dsel">${rows.map(r=>`<option value="${r.t.abbrev}">${esc(r.t.name)} — ${r.st==="na"?"sin registro":r.txt}</option>`).join("")}</select><textarea id="dnote" placeholder="Nota (opcional)"></textarea><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmDoneSel('${id}')">Marcar hecho</button></div>`);});}
-async function confirmDoneSel(id){const abbr=$("#dsel").value;const note=$("#dnote").value.trim();closeDlg();const k=KARTS.find(x=>x.id===id);await doMarkDone(k,abbr,note);}
+function autoPartLine(t,k){if(!(t&&t.stock_id))return"";const s=STOCK.find(x=>x.id===t.stock_id);if(!s)return"";return `<div class="pkauto">Descuenta sola: <b>${esc(s.name)}</b> ×${taskStockQty(t,k)} ${esc(s.unit||'ud')}</div>`;}
+function askDone(id,abbr){needWho(()=>{const k=KARTS.find(x=>x.id===id);const t=TYPES.find(x=>x.abbrev===abbr);dialog(`<h3>${esc(t?t.name:abbr)}</h3><p>Kart ${k.num} · ${esc(k.model)} · a las ${totalHours(k).toFixed(1)} h. ¿Marcar como hecho ahora?</p>${autoPartLine(t,k)}<label class="dlbl">¿Gastaste alguna pieza más? (opcional)</label>${partPickerHTML()}<textarea id="dnote" placeholder="Nota (opcional): observación…"></textarea><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmDone('${id}','${abbr}')">Marcar hecho</button></div>`);pkOpenInit();});}
+async function confirmDone(id,abbr){const note=$("#dnote").value.trim();const sels=pkSelections();closeDlg();const k=KARTS.find(x=>x.id===id);await doMarkDone(k,abbr,note,sels);}
+function askDoneMenu(id){needWho(()=>{const k=KARTS.find(x=>x.id===id);const rows=tasksForKart(k).sort((a,b)=>a.t.ord-b.t.ord);dialog(`<h3>Marcar hecho</h3><p>Kart ${k.num} · elige el mantenimiento:</p><select id="dsel">${rows.map(r=>`<option value="${r.t.abbrev}">${esc(r.t.name)} — ${r.st==="na"?"sin registro":r.txt}</option>`).join("")}</select><label class="dlbl">¿Gastaste alguna pieza? (opcional)</label>${partPickerHTML()}<textarea id="dnote" placeholder="Nota (opcional)"></textarea><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmDoneSel('${id}')">Marcar hecho</button></div>`);pkOpenInit();});}
+async function confirmDoneSel(id){const abbr=$("#dsel").value;const note=$("#dnote").value.trim();const sels=pkSelections();closeDlg();const k=KARTS.find(x=>x.id===id);await doMarkDone(k,abbr,note,sels);}
 function askEngine(id){needWho(()=>{const k=KARTS.find(x=>x.id===id);const n=(k.engine||1)+1;dialog(`<h3>Cambiar motor</h3><p>Kart ${k.num}: pasas del motor ${k.engine||1} al <b>motor ${n}</b>. Se reinician a cero las horas del motor y los mantenimientos del motor (aceite, bujía, embrague, carburador, filtro).</p><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmEngine('${id}')">Cambiar a motor ${n}</button></div>`);});}
 async function confirmEngine(id){closeDlg();const k=KARTS.find(x=>x.id===id);await doChangeEngine(k);}
 function askNote(id){needWho(()=>{const k=KARTS.find(x=>x.id===id);dialog(`<h3>Nota del kart ${k.num}</h3><p>Queda escrita en la ficha del kart.</p><textarea id="dnote" placeholder="Ej: chasis tocado lado derecho, revisar dirección…">${esc(k.note||"")}</textarea><div class="dbtns"><button class="cancel" onclick="closeDlg()">Cancelar</button><button class="ok" onclick="confirmNote('${id}')">Guardar</button></div>`);});}
